@@ -38,8 +38,10 @@ name = "holdem-cli"
 version = "0.1.0"
 dependencies = [
  "holdem-agent",
+ "holdem-bots",
  "holdem-core",
  "holdem-engine",
+ "holdem-registry",
 ]
 
 [[package]]

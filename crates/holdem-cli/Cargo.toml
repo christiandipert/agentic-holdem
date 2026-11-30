@@ -10,5 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 holdem-agent = { workspace = true }
+holdem-bots = { workspace = true }
 holdem-core = { workspace = true }
 holdem-engine = { workspace = true }
+holdem-registry = { workspace = true }

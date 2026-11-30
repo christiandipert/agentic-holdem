@@ -1,34 +1,42 @@
-//! Command-line arena: prompt for the starting stack, run a match, report.
+//! Command-line arena: seat the bots, play one match, and report.
 
+mod arena;
 mod text;
 
-use holdem_engine::{BotSpec, MatchConfig, Seated, SubprocessAgent, Table};
-use text::TextObserver;
+use holdem_engine::MatchConfig;
+use holdem_registry::{self as registry, Launch};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use text::TextObserver;
 
 const USAGE: &str = "\
 agentic-holdem arena
 
 USAGE:
-    holdem [OPTIONS]
+    holdem [OPTIONS]                 Play one match
+    holdem --list-bots               Show the registered bots
 
 OPTIONS:
-    --chips <N>       Starting chips per bot (otherwise you will be prompted)
-    --sb <N>          Small blind            [default: 50]
-    --bb <N>          Big blind              [default: 100]
-    --hands <N>       Hand limit             [default: 200]
-    --seed <N>        Match seed; same seed replays the same cards [default: random]
-    --bot \"<argv>\"    Add a bot by command line; repeatable. Defaults to the
-                      two example bots when not given.
-    --fixed-stacks    Reset every stack before each hand, so nobody busts and
-                      the match always plays its full --hands limit. Turns the
-                      result into a win rate instead of a coin flip.
-    --quiet           Only print the final report
-    -h, --help        Show this message
+    --bot <name|argv>  A registered bot by name (see --list-bots), or a command
+                       line such as \"python3 my_bot.py\". Repeatable.
+                       Defaults to the two example bots.
+    --chips <N>        Starting chips per bot (otherwise you will be prompted)
+    --sb <N>           Small blind            [default: 50]
+    --bb <N>           Big blind              [default: 100]
+    --hands <N>        Hand limit             [default: 200]
+    --seed <N>         Match seed; same seed replays the same cards [default: random]
+    --fixed-stacks     Reset every stack before each hand, so nobody busts and
+                       the match always plays its full --hands limit. Turns the
+                       result into a win rate instead of a coin flip.
+    --quiet            Print only the final report
+    --list-bots        List the registered bots and exit
+    --names            With --list-bots: print only names, one per line
+    -h, --help         Show this message
 ";
 
 struct Args {
+    list_bots: bool,
+    names: bool,
     chips: Option<u64>,
     sb: u64,
     bb: u64,
@@ -41,6 +49,8 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
+        list_bots: false,
+        names: false,
         chips: None,
         sb: 50,
         bb: 100,
@@ -63,6 +73,8 @@ fn parse_args() -> Result<Args, String> {
                 print!("{USAGE}");
                 std::process::exit(0);
             }
+            "--list-bots" => a.list_bots = true,
+            "--names" => a.names = true,
             "--quiet" => a.quiet = true,
             "--fixed-stacks" => a.fixed_stacks = true,
             "--chips" => {
@@ -125,13 +137,71 @@ fn random_seed() -> u64 {
         .unwrap_or(0x5EED)
 }
 
-fn default_bots(root: &std::path::Path) -> Vec<BotSpec> {
-    let py = root.join("bots/py_caller/bot.py");
-    let cpp = root.join("bots/cpp_halfpot/halfpot");
-    vec![
-        BotSpec::new("cpp_halfpot", &[cpp.to_str().unwrap()]),
-        BotSpec::new("py_caller", &["python3", py.to_str().unwrap()]),
-    ]
+fn die(message: String) -> ! {
+    eprintln!("error: {message}");
+    std::process::exit(1);
+}
+
+/// Resolve `--bot` values, or fall back to the default line-up for the command.
+fn seat_bots(root: &Path, args: &Args) -> Vec<Launch> {
+    if !args.bots.is_empty() {
+        let bots: Vec<Launch> = args
+            .bots
+            .iter()
+            .enumerate()
+            .map(|(i, value)| registry::resolve(root, value, i).unwrap_or_else(|e| die(e)))
+            .collect();
+        // A registered bot already had its prerequisites checked by the
+        // registry. A hand-written command line did not, and a missing
+        // executable is worth a clearer error than the OS gives.
+        for bot in &bots {
+            check_launchable(root, bot);
+        }
+        return bots;
+    }
+
+    let registered = registry::load_all(root);
+    if registered.is_empty() {
+        die(format!(
+            "no bots found under {}\n\
+             hint: bots are found relative to the current directory, so run this from the\n\
+             \x20     repository root (you are in {})",
+            root.join("bots").display(),
+            root.display()
+        ));
+    }
+
+    // The two example bots, which is what the README promises.
+    let defaults = ["cpp_halfpot", "py_caller"];
+    defaults
+        .iter()
+        .map(|name| registry::resolve(root, name, 0).unwrap_or_else(|e| die(e)))
+        .collect()
+}
+
+/// Fail early, and usefully, on a command line that cannot start.
+fn check_launchable(root: &Path, bot: &Launch) {
+    // An in-process bot is a name, not a program; `holdem_bots::seat` validates
+    // it and lists the alternatives if it is wrong.
+    if holdem_bots::native_name(bot).is_some() {
+        return;
+    }
+    let program = &bot.argv[0];
+    let on_path = !program.contains('/');
+    if on_path || Path::new(program).exists() {
+        return;
+    }
+    let mut message = format!("bot executable not found: {program}");
+    if !root.join("bots").is_dir() {
+        message.push_str(&format!(
+            "\nhint: bots are found relative to the current directory, so run this from the\n\
+             \x20     repository root (you are in {})",
+            root.display()
+        ));
+    } else {
+        message.push_str("\nhint: if it needs compiling first, run  make bots");
+    }
+    die(message);
 }
 
 fn main() {
@@ -144,43 +214,17 @@ fn main() {
     };
 
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let specs: Vec<BotSpec> = if args.bots.is_empty() {
-        default_bots(&root)
-    } else {
-        args.bots
-            .iter()
-            .enumerate()
-            .map(|(i, cmd)| {
-                let parts: Vec<&str> = cmd.split_whitespace().collect();
-                let name = parts
-                    .last()
-                    .and_then(|p| p.rsplit('/').next())
-                    .unwrap_or("bot")
-                    .to_string();
-                BotSpec::new(&format!("{name}#{i}"), &parts)
-            })
-            .collect()
-    };
 
-    for s in &specs {
-        let prog = &s.argv[0];
-        let exists = std::path::Path::new(prog).exists();
-        let on_path = !prog.contains('/');
-        if !exists && !on_path {
-            eprintln!("error: bot executable not found: {prog}");
-            if !root.join("bots").is_dir() {
-                eprintln!(
-                    "hint: the default bots are found relative to the current directory,\n\
-                     \x20     so run this from the repository root (you are in {})",
-                    root.display()
-                );
-            } else if prog.ends_with("halfpot") {
-                eprintln!("hint: the C++ bot has not been built yet. Run:  make -C bots/cpp_halfpot");
-            }
-            std::process::exit(1);
+    if args.list_bots {
+        if args.names {
+            registry::print_names(&root);
+        } else {
+            registry::print_list(&root);
         }
+        return;
     }
 
+    let specs = seat_bots(&root, &args);
     let chips = args.chips.unwrap_or_else(prompt_chips);
     let seed = args.seed.unwrap_or_else(random_seed);
 
@@ -196,29 +240,10 @@ fn main() {
         fixed_stacks: args.fixed_stacks,
     };
 
-    // Bot stderr is captured, never treated as a protocol violation.
-    let run_dir = root.join("runs").join(format!("seed-{seed}"));
-    if let Err(e) = std::fs::create_dir_all(&run_dir) {
-        eprintln!("error: cannot create {}: {e}", run_dir.display());
-        std::process::exit(1);
-    }
-
-    let mut agents: Vec<Box<dyn Seated>> = Vec::new();
-    for spec in &specs {
-        let errpath = run_dir.join(format!("{}.stderr", spec.name));
-        match SubprocessAgent::spawn(spec, &errpath) {
-            Ok(a) => agents.push(Box::new(a)),
-            Err(e) => {
-                eprintln!("error: failed to launch {}: {e}", spec.argv.join(" "));
-                std::process::exit(1);
-            }
-        }
-    }
-
     println!("=== agentic-holdem ===");
     println!(
         "seats {}   chips {}   blinds {}/{}   hands {}   seed {}",
-        agents.len(),
+        specs.len(),
         chips,
         cfg.small_blind,
         cfg.big_blind,
@@ -227,61 +252,13 @@ fn main() {
     );
     println!("(replay this match exactly with --seed {seed})");
 
-    let mut table = Table::new(cfg.clone(), agents)
-        .with_observer(Box::new(TextObserver::new(!args.quiet)));
-    table.run();
-
-    report(&table, &cfg);
-    println!("\nbot stderr captured in {}", run_dir.display());
-}
-
-fn report(table: &Table, cfg: &MatchConfig) {
-    println!("\n=== match report ===========================================");
-    println!(
-        "{:<16} {:>9} {:>9} {:>9} {:>7} {:>7} {:>6} {:>5} {:>5}",
-        "agent", "chips", "net", "bb/100", "hands", "actions", "won", "viol", "norm"
-    );
-
-    let hands = table.hands_played.max(1) as f64;
-    let mut rows: Vec<usize> = (0..table.n()).collect();
-    rows.sort_by_key(|&i| std::cmp::Reverse(table.stack(i)));
-
-    // Two bots can report the same name in `ready`; keep the rows telling apart.
-    let label = |i: usize| -> String {
-        let name = table.name(i);
-        let duplicated = (0..table.n()).filter(|&k| table.name(k) == name).count() > 1;
-        if duplicated {
-            format!("{name}#{i}")
-        } else {
-            name.to_string()
-        }
+    let run_dir = root.join("runs").join(format!("seed-{seed}"));
+    let observer = Box::new(TextObserver::new(!args.quiet));
+    let summary = match arena::run_match(&cfg, &specs, &run_dir, Some(observer)) {
+        Ok(s) => s,
+        Err(e) => die(e),
     };
 
-    for i in rows {
-        let st = &table.stats[i];
-        let net = table.stack(i) as i64 - cfg.starting_stack as i64;
-        let bb100 = (net as f64 / cfg.big_blind as f64) / hands * 100.0;
-        println!(
-            "{:<16} {:>9} {:>+9} {:>9.1} {:>7} {:>7} {:>6} {:>5} {:>5}",
-            label(i),
-            table.stack(i),
-            net,
-            bb100,
-            st.hands_played,
-            st.actions,
-            st.hands_won,
-            st.violations,
-            st.normalizations,
-        );
-    }
-
-    let total: u64 = (0..table.n()).map(|i| table.stack(i)).sum();
-    let expected = cfg.starting_stack * table.n() as u64;
-    println!(
-        "\nhands played: {}   chip conservation: {} == {}  {}",
-        table.hands_played,
-        total,
-        expected,
-        if total == expected { "OK" } else { "FAILED" }
-    );
+    arena::print_report(&summary, &cfg);
+    println!("\nbot stderr captured in {}", run_dir.display());
 }
