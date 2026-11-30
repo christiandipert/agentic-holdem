@@ -1,0 +1,8 @@
+{
+  "name": "cpp_halfpot",
+  "language": "C++17",
+  "strategy": "Wagers half the pot, every single time",
+  "run": ["bots/cpp_halfpot/halfpot"],
+  "build": "make -C bots/cpp_halfpot",
+  "requires": ["bots/cpp_halfpot/halfpot"]
+}

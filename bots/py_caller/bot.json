@@ -1,0 +1,6 @@
+{
+  "name": "py_caller",
+  "language": "Python 3",
+  "strategy": "Matches any bet; folds when it cannot cover it",
+  "run": ["python3", "bots/py_caller/bot.py"]
+}

@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/holdem-agent", "crates/holdem-core", "crates/holdem-engine", "crates/holdem-cli"]
+members = [
+    "crates/holdem-agent",
+    "crates/holdem-core",
+    "crates/holdem-engine",
+    "crates/holdem-registry",
+    "crates/holdem-cli",
+]
 # holdem-gui is deliberately NOT a member. Its GUI dependency tree requires a
 # newer toolchain than the engine targets, and excluding it keeps `cargo build`
 # and `cargo test` working on the system Rust 1.75. See crates/holdem-gui/README.
@@ -15,6 +21,7 @@ rust-version = "1.75"
 holdem-agent = { path = "crates/holdem-agent" }
 holdem-core = { path = "crates/holdem-core" }
 holdem-engine = { path = "crates/holdem-engine" }
+holdem-registry = { path = "crates/holdem-registry" }
 serde_json = "1.0"
 rand = "0.8"
 rand_chacha = "0.3"
