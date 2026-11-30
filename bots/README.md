@@ -165,8 +165,8 @@ The first number is noise wearing a result's clothes. Forty coin flips land
 22–18 all the time, and no amount of staring at it reveals which bot is better.
 
 So: **compare bots with `--fixed-stacks`**, which resets the stacks before every
-hand so nobody busts and the match plays its full length. See **[Measuring
-properly](../README.md#measuring-properly---fixed-stacks)** in the main README.
+hand so nobody busts and the match plays its full length. See
+**[Tournaments](../README.md#tournaments)** in the main README.
 Use the default bust format for watching a match, for stress-testing, and for
 anything where "who ended up with the chips" is the question you actually have.
 
@@ -283,4 +283,4 @@ rule instead of leaving you to infer it from a count:
 ./target/release/holdem conformance --bot my_bot
 ```
 
-See **[Checking a bot](../README.md#checking-a-bot)** in the main README.
+See **[Writing a bot](../README.md#writing-a-bot)** in the main README.

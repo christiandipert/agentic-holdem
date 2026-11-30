@@ -58,8 +58,8 @@ The engine and the CLI do not need one -- they target Rust 1.75 and build with
     rustup toolchain install $NEEDED_MINOR
 
 then run this again. Without rustup, unpack a newer toolchain anywhere and set
-RUSTUP_HOME to its parent, or build by hand as described under "Building it" in
-README.md.
+RUSTUP_HOME to its parent, or build by hand -- set both RUSTC and cargo, as the
+comment at the top of this script explains.
 MSG
     exit 1
 fi
