@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/holdem-agent", "crates/holdem-core", "crates/holdem-engine"]
+members = ["crates/holdem-agent", "crates/holdem-core", "crates/holdem-engine", "crates/holdem-cli"]
 
 [workspace.package]
 version = "0.1.0"
