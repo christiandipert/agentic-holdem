@@ -136,8 +136,9 @@ fn cfg(hands: u32, chips: u64) -> MatchConfig {
         ante: 0,
         max_hands: Some(hands),
         seed: 12345,
-        action_timeout_ms: 20_000,
         time_bank_ms: None,
+        // Spread the rest, so a new MatchConfig field does not break every test.
+        ..MatchConfig::default()
     }
 }
 
@@ -258,6 +259,54 @@ fn match_ends_when_a_player_busts() {
         t.stack(1)
     );
     assert!(t.hands_played < 500, "the match must end before the hand cap");
+}
+
+#[test]
+fn fixed_stacks_plays_the_whole_hand_limit_and_nobody_busts() {
+    // One big blind each: without fixed stacks this is over in a hand or two
+    // (see match_ends_when_a_player_busts). With them it has to reach the cap,
+    // because the stack is restored before every hand.
+    let agents: Vec<Box<dyn Seated>> = vec![boxed(Shover), boxed(Caller("caller"))];
+    let mut t = Table::new(
+        MatchConfig { fixed_stacks: true, ..cfg(50, 100) },
+        agents,
+    );
+    t.run();
+
+    assert_eq!(t.hands_played, 50, "the hand limit is the only terminator");
+    assert_eq!(t.stack(0) + t.stack(1), 200, "chips are still conserved");
+    assert_eq!(
+        t.net(0) + t.net(1),
+        0,
+        "net is a transfer, so the two sides must cancel"
+    );
+    assert!(
+        t.net(0) != 0,
+        "an all-in every hand should move chips over 50 hands"
+    );
+}
+
+#[test]
+fn fixed_stacks_makes_net_the_result_not_the_final_stack() {
+    // The headline difference for anyone measuring a bot: the final stack
+    // carries almost no information, and `net` carries all of it.
+    let agents: Vec<Box<dyn Seated>> = vec![boxed(HalfPot), boxed(Caller("caller"))];
+    let mut t = Table::new(
+        MatchConfig { fixed_stacks: true, ..cfg(80, 10_000) },
+        agents,
+    );
+    t.run();
+
+    assert_eq!(t.hands_played, 80);
+    for i in 0..2 {
+        let from_stack = t.stack(i) as i64 - 10_000;
+        assert_ne!(
+            from_stack,
+            t.net(i),
+            "seat {i}: the last hand's result is not the match result"
+        );
+    }
+    assert_eq!(t.net(0) + t.net(1), 0);
 }
 
 #[test]

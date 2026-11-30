@@ -46,6 +46,7 @@ pub fn entry_msg(id: u64, ctx: &MatchContext) -> Value {
         "action_timeout_ms": ctx.action_timeout_ms,
         "time_bank_ms": ctx.time_bank_ms,
         "rng_seed": ctx.rng_seed,
+        "fixed_stacks": ctx.fixed_stacks,
         "hand_history_provided": true,
     })
 }

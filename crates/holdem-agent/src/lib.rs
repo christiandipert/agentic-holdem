@@ -308,6 +308,15 @@ pub struct MatchContext {
     /// This agent's own RNG stream, independent of the deck's. Use it instead of
     /// the clock so that matches stay reproducible.
     pub rng_seed: u64,
+    /// Every stack is restored to `starting_stack` before each hand, so nobody
+    /// busts and the match plays its full `max_hands`.
+    ///
+    /// A measurement mode, not the default. It matters to a bot in one way: the
+    /// stacks are not a history. An opponent who lost their stack last hand has
+    /// it back this hand, so anything inferred from stack sizes across hands is
+    /// meaningless here — and a bot whose strategy depends on stack depth (a
+    /// push/fold bot, say) will see the same depth every hand.
+    pub fixed_stacks: bool,
 }
 
 // ---------------------------------------------------------------- the trait

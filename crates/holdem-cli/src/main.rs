@@ -21,6 +21,9 @@ OPTIONS:
     --seed <N>        Match seed; same seed replays the same cards [default: random]
     --bot \"<argv>\"    Add a bot by command line; repeatable. Defaults to the
                       two example bots when not given.
+    --fixed-stacks    Reset every stack before each hand, so nobody busts and
+                      the match always plays its full --hands limit. Turns the
+                      result into a win rate instead of a coin flip.
     --quiet           Only print the final report
     -h, --help        Show this message
 ";
@@ -33,6 +36,7 @@ struct Args {
     seed: Option<u64>,
     bots: Vec<String>,
     quiet: bool,
+    fixed_stacks: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -44,6 +48,7 @@ fn parse_args() -> Result<Args, String> {
         seed: None,
         bots: Vec::new(),
         quiet: false,
+        fixed_stacks: false,
     };
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -59,6 +64,7 @@ fn parse_args() -> Result<Args, String> {
                 std::process::exit(0);
             }
             "--quiet" => a.quiet = true,
+            "--fixed-stacks" => a.fixed_stacks = true,
             "--chips" => {
                 a.chips = Some(next(i)?.parse().map_err(|e| format!("--chips: {e}"))?);
                 i += 1;
@@ -187,6 +193,7 @@ fn main() {
         seed,
         action_timeout_ms: 20_000,
         time_bank_ms: Some(60_000),
+        fixed_stacks: args.fixed_stacks,
     };
 
     // Bot stderr is captured, never treated as a protocol violation.

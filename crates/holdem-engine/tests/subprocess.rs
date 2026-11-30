@@ -41,8 +41,9 @@ fn cfg(hands: u32, chips: u64) -> MatchConfig {
         ante: 0,
         max_hands: Some(hands),
         seed: 4242,
-        action_timeout_ms: 20_000,
         time_bank_ms: None,
+        // Spread the rest, so a new MatchConfig field does not break every test.
+        ..MatchConfig::default()
     }
 }
 

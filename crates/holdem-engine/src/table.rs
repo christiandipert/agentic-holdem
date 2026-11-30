@@ -19,6 +19,16 @@ pub struct MatchConfig {
     /// Advisory in this build: sent to bots, not enforced. See `PLAN.md` §4.
     pub action_timeout_ms: u64,
     pub time_bank_ms: Option<u64>,
+    /// Reset every stack to `starting_stack` before each hand.
+    ///
+    /// This settles the rebuy question left open in `AGENT_SPEC.md` §7.5 in the
+    /// only direction that is useful: as an explicit measurement mode, not as
+    /// the default. Nobody can bust, so the match always plays its full hand
+    /// limit and the result is a win *rate* over a known number of hands
+    /// instead of a single ±one-stack coin flip. Chip conservation still holds
+    /// hand by hand — the reset restores exactly the chips the table began
+    /// with — and `Table::net` carries the cumulative result.
+    pub fixed_stacks: bool,
 }
 
 impl Default for MatchConfig {
@@ -32,6 +42,7 @@ impl Default for MatchConfig {
             seed: 1,
             action_timeout_ms: 20_000,
             time_bank_ms: Some(60_000),
+            fixed_stacks: false,
         }
     }
 }
@@ -89,6 +100,9 @@ pub struct Table {
     hand_log: Vec<LoggedAction>,
     pub hands_played: u32,
     total_chips: Chips,
+    /// Cumulative chips won or lost per seat. The same as `stack - starting`
+    /// in a normal match, and the only meaningful result under `fixed_stacks`.
+    net: Vec<i64>,
     observer: Option<Box<dyn Observer>>,
 }
 
@@ -118,6 +132,7 @@ impl Table {
             board: Vec::with_capacity(5),
             hand_log: Vec::with_capacity(64),
             hands_played: 0,
+            net: vec![0; n],
             observer: None,
         }
     }
@@ -160,9 +175,24 @@ impl Table {
         self.seats[seat].stack
     }
 
-    /// Still in the match: has chips and is reachable.
+    /// Cumulative chips won or lost by this seat over the whole match. Equal to
+    /// `stack - starting_stack` normally, and the result to read under
+    /// `fixed_stacks`, where the stack is restored before every hand.
+    pub fn net(&self, seat: usize) -> i64 {
+        self.net[seat]
+    }
+
+    /// Will be dealt into the next hand: reachable, and has chips to play.
+    ///
+    /// Under `fixed_stacks` the stack is about to be restored, so being broke
+    /// at this instant does not take a seat out of the match. Checking the
+    /// current stack there would end the match on the first bust and the hand
+    /// limit would never be reached.
     fn live(&self, i: usize) -> bool {
-        self.seats[i].stack > 0 && self.seats[i].status != SeatStatus::Disqualified
+        if self.seats[i].status == SeatStatus::Disqualified {
+            return false;
+        }
+        self.cfg.fixed_stacks || self.seats[i].stack > 0
     }
 
     fn live_count(&self) -> usize {
@@ -204,6 +234,7 @@ impl Table {
                 action_timeout_ms: self.cfg.action_timeout_ms,
                 time_bank_ms: self.cfg.time_bank_ms,
                 rng_seed: holdem_core::agent_seed(self.cfg.seed, i as u8),
+                fixed_stacks: self.cfg.fixed_stacks,
             };
             if let Err(e) = self.agents[i].entry(&ctx) {
                 self.seats[i].status = SeatStatus::Disqualified;
@@ -260,6 +291,8 @@ impl Table {
     fn play_hand(&mut self) {
         self.hands_played += 1;
         let hand_number = self.hands_played;
+        let fixed_stacks = self.cfg.fixed_stacks;
+        let starting_stack = self.cfg.starting_stack;
 
         // --- reset
         self.board.clear();
@@ -269,6 +302,11 @@ impl Table {
             s.street_bet = 0;
             s.committed = 0;
             s.acted = false;
+            if fixed_stacks {
+                // Put the table back exactly as it started, which restores the
+                // total too, so the per-hand conservation check still applies.
+                s.stack = starting_stack;
+            }
             s.stack_at_hand_start = s.stack;
             s.status = if s.status == SeatStatus::Disqualified {
                 SeatStatus::Disqualified
@@ -829,6 +867,7 @@ impl Table {
         // "Won the hand" means finished it with more chips than it started.
         // Unambiguous, and it does not count an uncalled bet coming back as a win.
         for &(seat, delta, _) in &deltas {
+            self.net[seat as usize] += delta;
             if delta > 0 {
                 self.stats[seat as usize].hands_won += 1;
             }
