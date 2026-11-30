@@ -25,6 +25,20 @@ pub struct MatchSummary {
 }
 
 impl MatchSummary {
+    /// Seat index of the winner: most chips won over the match. Ties go to the
+    /// lower seat, which can only happen when a hand limit stops the match.
+    ///
+    /// Ranked on `net` rather than on the final stack, because under
+    /// `fixed_stacks` every final stack is identical by construction.
+    pub fn winner(&self) -> usize {
+        self.seats
+            .iter()
+            .enumerate()
+            .max_by_key(|(i, s)| (s.net, std::cmp::Reverse(*i)))
+            .map(|(i, _)| i)
+            .unwrap_or(0)
+    }
+
     /// Big blinds won per 100 hands — the standard poker win-rate unit.
     pub fn bb100(&self, seat: usize, big_blind: u64) -> f64 {
         let hands = self.hands_played.max(1) as f64;

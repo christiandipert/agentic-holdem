@@ -1,7 +1,8 @@
-//! Command-line arena: seat the bots, play one match, and report.
+//! Command-line arena: play one match, or run a round robin, and report.
 
 mod arena;
 mod text;
+mod tournament;
 
 use holdem_engine::MatchConfig;
 use holdem_registry::{self as registry, Launch};
@@ -14,17 +15,20 @@ agentic-holdem arena
 
 USAGE:
     holdem [OPTIONS]                 Play one match
+    holdem tournament [OPTIONS]      Every bot against every other bot
     holdem --list-bots               Show the registered bots
 
 OPTIONS:
     --bot <name|argv>  A registered bot by name (see --list-bots), or a command
                        line such as \"python3 my_bot.py\". Repeatable.
-                       Defaults to the two example bots.
+                       One match defaults to the two example bots; a tournament
+                       defaults to every registered bot.
     --chips <N>        Starting chips per bot (otherwise you will be prompted)
     --sb <N>           Small blind            [default: 50]
     --bb <N>           Big blind              [default: 100]
     --hands <N>        Hand limit             [default: 200]
     --seed <N>         Match seed; same seed replays the same cards [default: random]
+    --rounds <N>       Tournament only: matches per pairing [default: 2]
     --fixed-stacks     Reset every stack before each hand, so nobody busts and
                        the match always plays its full --hands limit. Turns the
                        result into a win rate instead of a coin flip.
@@ -35,6 +39,7 @@ OPTIONS:
 ";
 
 struct Args {
+    tournament: bool,
     list_bots: bool,
     names: bool,
     chips: Option<u64>,
@@ -42,6 +47,7 @@ struct Args {
     bb: u64,
     hands: u32,
     seed: Option<u64>,
+    rounds: u32,
     bots: Vec<String>,
     quiet: bool,
     fixed_stacks: bool,
@@ -49,6 +55,7 @@ struct Args {
 
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
+        tournament: false,
         list_bots: false,
         names: false,
         chips: None,
@@ -56,6 +63,7 @@ fn parse_args() -> Result<Args, String> {
         bb: 100,
         hands: 200,
         seed: None,
+        rounds: 2,
         bots: Vec::new(),
         quiet: false,
         fixed_stacks: false,
@@ -73,6 +81,9 @@ fn parse_args() -> Result<Args, String> {
                 print!("{USAGE}");
                 std::process::exit(0);
             }
+            // Accepted anywhere rather than only first, because `holdem --seed 1
+            // tournament` is the order people actually type after a match.
+            "tournament" => a.tournament = true,
             "--list-bots" => a.list_bots = true,
             "--names" => a.names = true,
             "--quiet" => a.quiet = true,
@@ -97,6 +108,10 @@ fn parse_args() -> Result<Args, String> {
                 a.seed = Some(next(i)?.parse().map_err(|e| format!("--seed: {e}"))?);
                 i += 1;
             }
+            "--rounds" => {
+                a.rounds = next(i)?.parse().map_err(|e| format!("--rounds: {e}"))?;
+                i += 1;
+            }
             "--bot" => {
                 a.bots.push(next(i)?);
                 i += 1;
@@ -104,6 +119,9 @@ fn parse_args() -> Result<Args, String> {
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
         }
         i += 1;
+    }
+    if a.rounds == 0 {
+        return Err("--rounds must be at least 1".into());
     }
     Ok(a)
 }
@@ -171,7 +189,25 @@ fn seat_bots(root: &Path, args: &Args) -> Vec<Launch> {
         ));
     }
 
-    // The two example bots, which is what the README promises.
+    if args.tournament {
+        // Every bot that is actually runnable. Skipping an unbuilt one beats
+        // refusing to start a 50-match tournament over it.
+        let (ready, missing): (Vec<_>, Vec<_>) =
+            registered.into_iter().partition(|b| b.missing(root).is_none());
+        for b in &missing {
+            let hint = b.build.clone().unwrap_or_else(|| "make bots".into());
+            eprintln!("warning: skipping {} (not built; {hint})", b.name);
+        }
+        if ready.len() < 2 {
+            die("fewer than two bots are built\nhint: run  make bots".into());
+        }
+        return ready
+            .iter()
+            .map(|b| Launch { name: b.name.clone(), argv: b.argv(root) })
+            .collect();
+    }
+
+    // One match: the two example bots, which is what the README promises.
     let defaults = ["cpp_halfpot", "py_caller"];
     defaults
         .iter()
@@ -225,7 +261,13 @@ fn main() {
     }
 
     let specs = seat_bots(&root, &args);
-    let chips = args.chips.unwrap_or_else(prompt_chips);
+    // A tournament of 50 matches should not stop to ask a question, so it takes
+    // the default stack rather than prompting.
+    let chips = match (args.chips, args.tournament) {
+        (Some(n), _) => n,
+        (None, true) => 10_000,
+        (None, false) => prompt_chips(),
+    };
     let seed = args.seed.unwrap_or_else(random_seed);
 
     let cfg = MatchConfig {
@@ -239,6 +281,17 @@ fn main() {
         time_bank_ms: Some(60_000),
         fixed_stacks: args.fixed_stacks,
     };
+
+    if args.tournament {
+        let settings = tournament::Settings {
+            rounds: args.rounds,
+            quiet: args.quiet,
+        };
+        if let Err(e) = tournament::run(&root, &specs, &cfg, &settings) {
+            die(e);
+        }
+        return;
+    }
 
     println!("=== agentic-holdem ===");
     println!(
