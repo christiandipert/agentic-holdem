@@ -2,6 +2,7 @@
 
 mod arena;
 mod conformance;
+mod preflop;
 mod text;
 mod tournament;
 
@@ -18,6 +19,7 @@ USAGE:
     holdem [OPTIONS]                 Play one match
     holdem tournament [OPTIONS]      Every bot against every other bot
     holdem --list-bots               Show the registered bots
+    holdem preflop-table [--csv]     Measured equity of all 169 starting hands
     holdem conformance --bot <bot>   Check one bot against the protocol
 
 OPTIONS:
@@ -34,6 +36,8 @@ OPTIONS:
     --fixed-stacks     Reset every stack before each hand, so nobody busts and
                        the match always plays its full --hands limit. Turns the
                        result into a win rate instead of a coin flip.
+    --samples <N>      preflop-table only: rollouts per hand class [default: 20000]
+    --csv              preflop-table only: machine-readable output
     --quiet            Print only the final report
     --list-bots        List the registered bots and exit
     --names            With --list-bots: print only names, one per line
@@ -42,9 +46,12 @@ OPTIONS:
 
 struct Args {
     tournament: bool,
+    preflop_table: bool,
     conformance: bool,
     list_bots: bool,
     names: bool,
+    samples: u32,
+    csv: bool,
     chips: Option<u64>,
     sb: u64,
     bb: u64,
@@ -59,9 +66,12 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
         tournament: false,
+        preflop_table: false,
         conformance: false,
         list_bots: false,
         names: false,
+        samples: 20_000,
+        csv: false,
         chips: None,
         sb: 50,
         bb: 100,
@@ -88,9 +98,15 @@ fn parse_args() -> Result<Args, String> {
             // Accepted anywhere rather than only first, because `holdem --seed 1
             // tournament` is the order people actually type after a match.
             "tournament" => a.tournament = true,
+            "preflop-table" => a.preflop_table = true,
             "conformance" => a.conformance = true,
             "--list-bots" => a.list_bots = true,
             "--names" => a.names = true,
+            "--csv" => a.csv = true,
+            "--samples" => {
+                a.samples = next(i)?.parse().map_err(|e| format!("--samples: {e}"))?;
+                i += 1;
+            }
             "--quiet" => a.quiet = true,
             "--fixed-stacks" => a.fixed_stacks = true,
             "--chips" => {
@@ -127,6 +143,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if a.rounds == 0 {
         return Err("--rounds must be at least 1".into());
+    }
+    if a.samples == 0 {
+        return Err("--samples must be at least 1".into());
     }
     Ok(a)
 }
@@ -292,6 +311,13 @@ fn main() {
         }
         // A non-zero exit is what makes this usable in a build or a CI step.
         std::process::exit(if all_passed { 0 } else { 1 });
+    }
+
+    if args.preflop_table {
+        // Seeded so the table is reproducible; --seed changes which sample set
+        // you get, not which hands are better.
+        preflop::print_table(args.samples, args.seed.unwrap_or(0x5EED), args.csv);
+        return;
     }
 
     let specs = seat_bots(&root, &args);
