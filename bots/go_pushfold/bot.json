@@ -1,0 +1,8 @@
+{
+  "name": "go_pushfold",
+  "language": "Go",
+  "strategy": "Depth specialist: a push/fold chart when shallow, cheap prices when deep",
+  "run": ["bots/go_pushfold/pushfold"],
+  "build": "make -C bots/go_pushfold",
+  "requires": ["bots/go_pushfold/pushfold"]
+}

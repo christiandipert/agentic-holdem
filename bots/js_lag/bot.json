@@ -1,0 +1,6 @@
+{
+  "name": "js_lag",
+  "language": "Node.js",
+  "strategy": "Loose-aggressive: preflop ranges, postflop heuristics, and bluffs on a seeded coin flip",
+  "run": ["node", "bots/js_lag/bot.js"]
+}

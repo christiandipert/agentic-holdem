@@ -1,0 +1,8 @@
+{
+  "name": "cpp_equity",
+  "language": "C++17",
+  "strategy": "Monte Carlo equity on every street, with no hand chart anywhere",
+  "run": ["bots/cpp_equity/equity"],
+  "build": "make -C bots/cpp_equity",
+  "requires": ["bots/cpp_equity/equity"]
+}

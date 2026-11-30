@@ -5,8 +5,13 @@ references/
 crates/holdem-gui/target/
 **/*.rs.bk
 
-# Compiled example bots
+# Compiled bots. Each is the artefact its bot.json declares in "requires", so
+# a fresh clone reports "not built" and tells you to run make, rather than
+# carrying binaries in the repository.
 bots/cpp_halfpot/halfpot
+bots/cpp_equity/equity
+bots/go_pushfold/pushfold
+bots/java_nit/*.class
 
 # Match output
 /runs/

@@ -1,0 +1,8 @@
+{
+  "name": "java_nit",
+  "language": "Java",
+  "strategy": "Rock: a fixed premium range, value bets only, never bluffs",
+  "run": ["java", "-cp", "bots/java_nit", "Nit"],
+  "build": "make -C bots/java_nit",
+  "requires": ["bots/java_nit/Nit.class"]
+}

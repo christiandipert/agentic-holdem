@@ -1,0 +1,6 @@
+{
+  "name": "py_tight",
+  "language": "Python 3",
+  "strategy": "Tight-aggressive: measured preflop equities, Monte Carlo rollouts after, opponent profiling",
+  "run": ["python3", "bots/py_tight/bot.py"]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "rb_maniac",
+  "language": "Ruby",
+  "strategy": "Maniac: raises almost always, folds almost never",
+  "run": ["ruby", "bots/rb_maniac/bot.rb"]
+}
