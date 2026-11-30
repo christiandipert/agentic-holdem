@@ -1,0 +1,11 @@
+[package]
+name = "holdem-bots"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+holdem-agent = { workspace = true }
+holdem-core = { workspace = true }
+holdem-engine = { workspace = true }
+holdem-registry = { workspace = true }

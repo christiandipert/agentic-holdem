@@ -1,0 +1,6 @@
+{
+  "name": "rs_minimal",
+  "language": "Rust",
+  "strategy": "The in-process binding: checks when free, calls a cheap price, folds",
+  "run": ["native:minimal"]
+}
