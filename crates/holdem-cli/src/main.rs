@@ -1,6 +1,7 @@
 //! Command-line arena: play one match, or run a round robin, and report.
 
 mod arena;
+mod conformance;
 mod text;
 mod tournament;
 
@@ -17,6 +18,7 @@ USAGE:
     holdem [OPTIONS]                 Play one match
     holdem tournament [OPTIONS]      Every bot against every other bot
     holdem --list-bots               Show the registered bots
+    holdem conformance --bot <bot>   Check one bot against the protocol
 
 OPTIONS:
     --bot <name|argv>  A registered bot by name (see --list-bots), or a command
@@ -40,6 +42,7 @@ OPTIONS:
 
 struct Args {
     tournament: bool,
+    conformance: bool,
     list_bots: bool,
     names: bool,
     chips: Option<u64>,
@@ -56,6 +59,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let mut a = Args {
         tournament: false,
+        conformance: false,
         list_bots: false,
         names: false,
         chips: None,
@@ -84,6 +88,7 @@ fn parse_args() -> Result<Args, String> {
             // Accepted anywhere rather than only first, because `holdem --seed 1
             // tournament` is the order people actually type after a match.
             "tournament" => a.tournament = true,
+            "conformance" => a.conformance = true,
             "--list-bots" => a.list_bots = true,
             "--names" => a.names = true,
             "--quiet" => a.quiet = true,
@@ -258,6 +263,35 @@ fn main() {
             registry::print_list(&root);
         }
         return;
+    }
+
+    if args.conformance {
+        if args.bots.is_empty() {
+            die("conformance needs a bot\nusage: holdem conformance --bot <name|argv>".into());
+        }
+        let specs = seat_bots(&root, &args);
+        let dir = root.join("runs").join("conformance");
+        let mut all_passed = true;
+        for (i, spec) in specs.iter().enumerate() {
+            if i > 0 {
+                println!();
+            }
+            let label = spec.name.split('#').next().unwrap_or(&spec.name).to_string();
+            if holdem_bots::native_name(spec).is_some() {
+                // An in-process bot never touches the wire, so there is no
+                // protocol to check: the compiler already guaranteed it.
+                println!("=== conformance: {label} ===");
+                println!("in-process Rust bot: the Agent trait is checked by the compiler,");
+                println!("so there is no wire protocol here to get wrong. Nothing to test.\n");
+                continue;
+            }
+            match conformance::run(&spec.argv, &label, &dir) {
+                Ok(passed) => all_passed &= passed,
+                Err(e) => die(e),
+            }
+        }
+        // A non-zero exit is what makes this usable in a build or a CI step.
+        std::process::exit(if all_passed { 0 } else { 1 });
     }
 
     let specs = seat_bots(&root, &args);

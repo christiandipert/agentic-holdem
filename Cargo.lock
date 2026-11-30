@@ -42,6 +42,7 @@ dependencies = [
  "holdem-core",
  "holdem-engine",
  "holdem-registry",
+ "serde_json",
 ]
 
 [[package]]
