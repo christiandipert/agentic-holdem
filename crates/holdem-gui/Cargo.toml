@@ -16,3 +16,5 @@ eframe = "0.33"
 holdem-agent = { path = "../holdem-agent" }
 holdem-core = { path = "../holdem-core" }
 holdem-engine = { path = "../holdem-engine" }
+holdem-registry = { path = "../holdem-registry" }
+holdem-bots = { path = "../holdem-bots" }

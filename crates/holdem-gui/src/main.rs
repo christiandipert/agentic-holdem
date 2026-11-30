@@ -12,12 +12,14 @@ mod state;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Stroke, StrokeKind, Vec2,
 };
-use holdem_engine::{BotSpec, MatchConfig, MatchEvent, Seated, SubprocessAgent, Table};
+use holdem_engine::{MatchConfig, MatchEvent, Seated, Table};
+use holdem_registry::{self as registry, Launch};
 use state::{GameState, LineKind};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 
-/// Where the example bots live. Resolved at compile time so the viewer works
-/// regardless of the directory it is launched from.
+/// The repository root, resolved at compile time so the viewer works regardless
+/// of the directory it is launched from. The bot registry and every bot's
+/// relative path are read against it.
 fn repo_root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -32,10 +34,20 @@ struct Args {
     bb: u64,
     hands: u32,
     seed: u64,
+    /// Registered bot names or command lines. Empty means the two examples.
+    bots: Vec<String>,
 }
 
+/// What the viewer plays when nobody says otherwise — the same pair the
+/// command-line arena defaults to, so the two front ends agree.
+const DEFAULT_BOTS: [&str; 2] = ["cpp_halfpot", "py_caller"];
+
+/// The felt lays out at most this many seats, matching the engine's own cap
+/// (`AGENT_SPEC.md` §2.1: one performance core per bot, six of them).
+const MAX_SEATS: usize = 6;
+
 fn parse_args() -> Args {
-    let mut a = Args { chips: 10_000, sb: 50, bb: 100, hands: 200, seed: 0 };
+    let mut a = Args { chips: 10_000, sb: 50, bb: 100, hands: 200, seed: 0, bots: Vec::new() };
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < argv.len() {
@@ -71,12 +83,36 @@ fn parse_args() -> Args {
                 }
                 i += 1;
             }
+            "--bot" => {
+                if let Some(v) = argv.get(i + 1) {
+                    a.bots.push(v.clone());
+                }
+                i += 1;
+            }
+            "--list-bots" => {
+                registry::print_list(&repo_root());
+                std::process::exit(0);
+            }
             "-h" | "--help" => {
                 println!(
-                    "holdem-gui [--chips N] [--sb N] [--bb N] [--hands N] [--seed N]\n\
+                    "holdem-gui [OPTIONS]\n\
                      \n\
-                     Runs a live match between the two example bots and draws it.\n\
-                     Build the C++ bot first:  make -C bots/cpp_halfpot"
+                     Runs a live match and draws it as it happens.\n\
+                     \n\
+                     OPTIONS:\n\
+                     \x20   --bot <name|argv>  A registered bot by name, or a command line.\n\
+                     \x20                      Repeatable, 2 to {MAX_SEATS} seats.\n\
+                     \x20                      Defaults to {}.\n\
+                     \x20   --chips <N>        Starting chips per bot      [default: 10000]\n\
+                     \x20   --sb <N>           Small blind                 [default: 50]\n\
+                     \x20   --bb <N>           Big blind                   [default: 100]\n\
+                     \x20   --hands <N>        Hand limit                  [default: 200]\n\
+                     \x20   --seed <N>         Match seed                  [default: random]\n\
+                     \x20   --list-bots        List the registered bots and exit\n\
+                     \n\
+                     Unlike the command-line arena, this can be launched from any\n\
+                     directory: it finds the repository, and the bots in it, on its own.",
+                    DEFAULT_BOTS.join(" and ")
                 );
                 std::process::exit(0);
             }
@@ -98,33 +134,36 @@ fn parse_args() -> Args {
 /// pausing work: the engine blocks once the GUI stops taking events.
 fn start_match(args: &Args) -> Result<Receiver<MatchEvent>, String> {
     let root = repo_root();
-    let cpp = root.join("bots/cpp_halfpot/halfpot");
-    let py = root.join("bots/py_caller/bot.py");
 
-    if !cpp.exists() {
+    let names: Vec<String> = if args.bots.is_empty() {
+        DEFAULT_BOTS.iter().map(|s| s.to_string()).collect()
+    } else {
+        args.bots.clone()
+    };
+    if names.len() < 2 || names.len() > MAX_SEATS {
         return Err(format!(
-            "C++ bot not built: {}\nRun:  make -C bots/cpp_halfpot",
-            cpp.display()
+            "a match needs 2 to {MAX_SEATS} bots; {} were given",
+            names.len()
         ));
     }
-    if !py.exists() {
-        return Err(format!("Python bot not found: {}", py.display()));
+
+    // Resolved through the shared registry, so a name means the same thing here
+    // as it does on the command line. Errors arrive as the window's message
+    // rather than a panic: a missing bot is the most likely way to start this.
+    let mut bots: Vec<Launch> = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        bots.push(registry::resolve(&root, name, i)?);
     }
 
     let run_dir = root.join("runs").join(format!("gui-seed-{}", args.seed));
     std::fs::create_dir_all(&run_dir).map_err(|e| format!("cannot create run dir: {e}"))?;
 
-    let specs = [
-        BotSpec::new("cpp_halfpot", &[cpp.to_str().unwrap()]),
-        BotSpec::new("py_caller", &["python3", py.to_str().unwrap()]),
-    ];
-
+    // In-process or subprocess, decided in one shared place so the viewer and
+    // the command line seat a given bot identically.
     let mut agents: Vec<Box<dyn Seated>> = Vec::new();
-    for spec in &specs {
-        let errpath = run_dir.join(format!("{}.stderr", spec.name));
-        let agent = SubprocessAgent::spawn(spec, &errpath)
-            .map_err(|e| format!("failed to launch {}: {e}", spec.argv.join(" ")))?;
-        agents.push(Box::new(agent));
+    for bot in &bots {
+        let errpath = run_dir.join(format!("{}.stderr", bot.name));
+        agents.push(holdem_bots::seat(bot, &errpath)?);
     }
 
     let cfg = MatchConfig {
@@ -155,6 +194,10 @@ fn start_match(args: &Args) -> Result<Receiver<MatchEvent>, String> {
 
     Ok(rx)
 }
+
+/// Floor for the chips-over-time chart, so a crowded panel shrinks the feed
+/// rather than squeezing the chart into a line.
+const CHART_MIN_H: f32 = 90.0;
 
 struct App {
     rx: Option<Receiver<MatchEvent>>,
@@ -311,12 +354,46 @@ impl App {
         egui::SidePanel::right("feed")
             .default_width(320.0)
             .show(ctx, |ui| {
+                // The stack legend carries one row per seat, so its height
+                // depends on how many bots are playing. Claiming it as a bottom
+                // panel first lets egui reserve exactly what it needs and hand
+                // the rest to the feed; computing a height for it instead is
+                // how the sixth bot ends up clipped off the bottom.
+                egui::TopBottomPanel::bottom("stacks")
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        ui.add_space(4.0);
+                        for (i, s) in self.state.seats.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let c = draw::SEAT_COLORS[i % draw::SEAT_COLORS.len()];
+                                ui.label(RichText::new("\u{25CF}").color(c));
+                                ui.label(RichText::new(&s.name).monospace().size(11.5));
+                                ui.label(
+                                    RichText::new(format!("{}", s.stack))
+                                        .monospace()
+                                        .size(11.5)
+                                        .strong(),
+                                );
+                                if s.violations > 0 {
+                                    ui.label(
+                                        RichText::new(format!("{} viol", s.violations))
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(235, 110, 110)),
+                                    );
+                                }
+                            });
+                        }
+                        ui.add_space(2.0);
+                    });
+
                 ui.add_space(6.0);
                 ui.label(RichText::new("Action feed").strong());
                 ui.separator();
+                // Whatever is left after the chart keeps its floor.
+                let feed_h = (ui.available_height() - CHART_MIN_H - 40.0).max(100.0);
                 egui::ScrollArea::vertical()
                     .stick_to_bottom(true)
-                    .max_height(ui.available_height() * 0.62)
+                    .max_height(feed_h)
                     .show(ui, |ui| {
                         for line in &self.state.feed {
                             let indent = match line.kind {
@@ -335,32 +412,10 @@ impl App {
 
                 ui.separator();
                 ui.label(RichText::new("Chips over time").strong());
-                let h = (ui.available_height() - 90.0).max(60.0);
+                let h = ui.available_height().max(CHART_MIN_H);
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), h), egui::Sense::hover());
                 draw::chip_chart(ui, rect, &self.state);
-
-                ui.add_space(4.0);
-                for (i, s) in self.state.seats.iter().enumerate() {
-                    ui.horizontal(|ui| {
-                        let c = draw::SEAT_COLORS[i % draw::SEAT_COLORS.len()];
-                        ui.label(RichText::new("\u{25CF}").color(c));
-                        ui.label(RichText::new(&s.name).monospace().size(11.5));
-                        ui.label(
-                            RichText::new(format!("{}", s.stack))
-                                .monospace()
-                                .size(11.5)
-                                .strong(),
-                        );
-                        if s.violations > 0 {
-                            ui.label(
-                                RichText::new(format!("{} viol", s.violations))
-                                    .size(11.0)
-                                    .color(Color32::from_rgb(235, 110, 110)),
-                            );
-                        }
-                    });
-                }
             });
     }
 
@@ -404,24 +459,42 @@ impl App {
                 draw::GOLD,
             );
 
-            // Seats: first at the bottom, second at the top.
-            let n = self.state.seats.len().max(1);
-            for i in 0..self.state.seats.len() {
-                let at_bottom = i == 0 || (n > 2 && i <= n / 2);
+            // Seats in two rows: the first half along the bottom, the rest
+            // across the top. Each row is spread over the full width using its
+            // OWN index, not the seat number — otherwise a six-handed table
+            // bunches the bottom row on the left and the top row on the right.
+            let n = self.state.seats.len();
+            let bottom_row = (n + 1) / 2;
+            for i in 0..n {
+                let at_bottom = i < bottom_row;
+                // The top row needs headroom for its name plate, which sits
+                // above its cards rather than below them.
                 let y = if at_bottom {
                     felt.bottom() - card_h * 0.9 - 54.0
                 } else {
-                    felt.top() + card_h * 0.9 + 26.0
+                    felt.top() + (card_h * 0.9 + 26.0).max(card_h * 0.61 + 50.0)
                 };
-                let spread = if n <= 2 { 1 } else { n };
-                let slot = if n <= 2 { 0.5 } else { (i as f32 + 0.5) / spread as f32 };
-                let x = if n <= 2 { felt.center().x } else { felt.left() + felt.width() * slot };
-                self.draw_seat(ui, i, Pos2::new(x, y), card_h);
+                let (index_in_row, row_len) = if at_bottom {
+                    (i, bottom_row)
+                } else {
+                    (i - bottom_row, n - bottom_row)
+                };
+                let x = if row_len <= 1 {
+                    felt.center().x
+                } else {
+                    felt.left() + felt.width() * (index_in_row as f32 + 0.5) / row_len as f32
+                };
+                self.draw_seat(ui, i, Pos2::new(x, y), card_h, at_bottom);
             }
         });
     }
 
-    fn draw_seat(&self, ui: &egui::Ui, seat: usize, anchor: Pos2, card_h: f32) {
+    /// `at_bottom` mirrors the whole seat: a bottom seat reads cards, name,
+    /// stack downwards with its wager pushed up towards the pot, and a top seat
+    /// reads name, stack, cards downwards with its wager pushed down. Drawing
+    /// the name below the cards for both puts it exactly where a top seat's
+    /// wager goes, and the two overlap the moment that seat bets.
+    fn draw_seat(&self, ui: &egui::Ui, seat: usize, anchor: Pos2, card_h: f32, at_bottom: bool) {
         let s = &self.state.seats[seat];
         let color = draw::SEAT_COLORS[seat % draw::SEAT_COLORS.len()];
 
@@ -445,7 +518,12 @@ impl App {
         let p = ui.painter();
         // Clear the acting highlight (half of card_h * 1.22) as well as the
         // cards, or the name collides with both at large card sizes.
-        let below = anchor.y + card_h * 0.61 + 18.0;
+        let clear = card_h * 0.61 + 18.0;
+        let (title_y, status_y) = if at_bottom {
+            (anchor.y + clear, anchor.y + clear + 17.0)
+        } else {
+            (anchor.y - clear - 17.0, anchor.y - clear)
+        };
 
         // Name plate, highlighted while this seat is deciding.
         let mut title = s.name.clone();
@@ -453,7 +531,7 @@ impl App {
             title.push_str("  (BTN)");
         }
         p.text(
-            Pos2::new(anchor.x, below),
+            Pos2::new(anchor.x, title_y),
             Align2::CENTER_CENTER,
             title,
             FontId::proportional(14.0),
@@ -467,7 +545,7 @@ impl App {
             status.push_str("   folded");
         }
         p.text(
-            Pos2::new(anchor.x, below + 17.0),
+            Pos2::new(anchor.x, status_y),
             Align2::CENTER_CENTER,
             status,
             FontId::monospace(13.0),
@@ -475,10 +553,10 @@ impl App {
         );
 
         if s.street_bet > 0 {
-            // Push the wager towards the middle of the table: seats on the
-            // bottom show it above their cards, seats on top below.
-            let table_mid = ui.available_rect_before_wrap().center().y;
-            let towards_centre = if anchor.y > table_mid { -1.0 } else { 1.0 };
+            // Push the wager towards the pot: a bottom seat shows it above its
+            // cards, a top seat below. The name plate is on the far side, so
+            // the two never meet.
+            let towards_centre = if at_bottom { -1.0 } else { 1.0 };
             p.text(
                 Pos2::new(anchor.x, anchor.y + towards_centre * (card_h * 0.5 + 34.0)),
                 Align2::CENTER_CENTER,
