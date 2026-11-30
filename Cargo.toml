@@ -10,7 +10,8 @@ members = [
 ]
 # holdem-gui is deliberately NOT a member. Its GUI dependency tree requires a
 # newer toolchain than the engine targets, and excluding it keeps `cargo build`
-# and `cargo test` working on the system Rust 1.75. See crates/holdem-gui/README.
+# and `cargo test` working on the system Rust 1.75. See "The live GUI viewer"
+# in README.md for how to build and run it.
 exclude = ["crates/holdem-gui"]
 
 [workspace.package]

@@ -65,7 +65,7 @@ runs on this machine.
 | Memory | 31 GiB total on the host |
 | OS | Ubuntu 24.04.5 LTS, Linux 6.8.0, x86_64 |
 | Rust | 1.75.0, **edition 2021** (newer-edition features will not compile) |
-| Available runtimes | Python 3.12.3 · Node 22.17.1 · OpenJDK 21 · GCC 13.3 · Clang 18.1 |
+| Available runtimes | Python 3.12.3 · Node 22.17.1 · OpenJDK 21 · Go 1.22 · Ruby 3.2 · GCC 13.3 · Clang 18.1 |
 | Disk | network-mounted home directory — **slow**; do not do file I/O during a hand |
 
 ### 2.1 You get exactly one CPU core, and it does not move
@@ -311,6 +311,15 @@ anyone to ask.
 Depend on **`holdem-agent` only**. You cannot reach engine internals, so you cannot
 accidentally cheat.
 
+To run one, add your `Agent` to `crates/holdem-bots` and register it with the `native:`
+marker in place of a command line — `"run": ["native:my_bot"]` — after which it is seated
+by name like any other bot. `crates/holdem-bots/src/minimal.rs` is a complete working
+example; `bots/rs_minimal/README.md` covers the trade-off. The short version: this binding
+buys speed (no JSON, no pipe, no process) and costs you isolation (a panic takes the arena
+down instead of your seat) and your choice of language. Everything else — the rules, the
+penalties, the clock, the report — is identical, and the engine cannot tell which binding a
+seat is using.
+
 ```rust
 use holdem_agent::{Agent, Action, PlayerView, MatchContext, HandResult, Chips};
 
@@ -402,11 +411,16 @@ Rules for subprocess bots:
 - Exit within 1 second of `shutdown`.
 - Do all slow setup when you receive `entry`, inside its 10 s budget.
 
+Once your bot works, you can give the arena a one-file manifest so it can be
+seated by name (`--bot my_bot`) and joins tournaments automatically. That is a
+convenience of the command line and changes nothing about the protocol above —
+see "Registering a bot of your own" in `bots/README.md`.
+
 ### 6.3 Messages you will receive
 
 | `type` | Reply | Carries |
 |---|---|---|
-| `entry` | **`ready`** | your seat, seat count, starting stack, blinds, antes, max hands, timeout, time bank, your RNG seed |
+| `entry` | **`ready`** | your seat, seat count, starting stack, blinds, antes, max hands, timeout, time bank, your RNG seed, whether stacks are fixed (§7.5) |
 | `hand_start` | none | hand number, button, stacks, your hole cards |
 | `action_request` | **`action`** | everything in §4.2 |
 | `hand_end` | none | board, chip deltas, pot winners, `revealed` showdown cards |
@@ -496,7 +510,19 @@ them. Odd chips go to the first eligible seat left of the button.
 - Blinds, antes, and any escalation schedule come from `entry`.
 - A run ends when one bot holds all the chips, or the hand limit is reached, or all but one
   bot is busted.
-- Busted bots sit out. Whether rebuys exist is **[OPEN]**.
+- Busted bots sit out. There are **no rebuys** in a normal run — bust and you are done.
+- **Fixed-stack runs are the one exception, and `entry` tells you when you are in one.**
+  In a fixed-stack run every stack is restored to `starting_stack` before each hand, so
+  nobody ever busts and the run always plays its full hand limit. It exists because a
+  normal run is a poor measuring instrument: it ends on a bust, so its result is ±one
+  stack, and separating two good bots that way takes hundreds of runs. With fixed stacks
+  the result is a win *rate* over a known number of hands.
+
+  It changes nothing about how you choose an action, and one thing about what you can
+  infer: **the stacks are not a history.** An opponent who lost everything last hand has
+  it all back this hand. Anything you were deducing from stack sizes across hands means
+  nothing here, and a strategy keyed to stack depth will see the same depth every hand.
+  Read `fixed_stacks` from `entry` if you care; ignore it and nothing breaks.
 - **Chip conservation is verified** every hand and at match end. Chips are never created or
   destroyed; if they ever were, that is an engine bug, not a strategy.
 
@@ -518,7 +544,18 @@ them. Odd chips go to the first eligible seat left of the button.
 - [ ] You handle being all-in, short-stacked, and heads-up without erroring.
 - [ ] Subprocess bots: **flush after every reply**, echo the `id`, never reply to
       `hand_start` / `hand_end` / `shutdown`, ignore unknown fields.
-- [ ] `holdem-cli conformance --bot <your bot>` passes. **[OPEN — harness being built]**
+- [ ] `holdem conformance --bot <your bot>` passes — it checks most of this list for
+      you, and names the rule behind every failure:
+
+      ```sh
+      holdem conformance --bot "python3 my_bot.py"
+      ```
+
+      It exercises the handshake, a message that must not be answered, an unknown
+      message type, five decisions covering every branch of §5.1 (including the
+      two that break most bots — no raise available, and a call that costs your
+      whole stack), an unknown field, a stale `id`, and `shutdown`. It is a
+      protocol check only: a bot that folds every hand passes with full marks.
 
 ### Not allowed
 
