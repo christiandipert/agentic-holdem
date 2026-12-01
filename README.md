@@ -79,9 +79,9 @@ seats 2   chips 10000   blinds 50/100   hands 200   seed 99
       ...
 
 === match report ===========================================
-agent                chips       net    bb/100   hands actions    won  viol  norm
-py_caller            20000    +10000     322.6      31     185     19     0     0
-cpp_halfpot              0    -10000    -322.6      31     122     12     0     0
+agent                chips       net    bb/100   hands actions    won  viol  norm   tmo  bank
+py_caller            20000    +10000     322.6      31     185     19     0     0     0     -
+cpp_halfpot              0    -10000    -322.6      31     122     12     0     0     0     -
 
 hands played: 31   chip conservation: 20000 == 20000  OK
 cpu: pinned, one physical core per subprocess bot — py_caller cpu2, cpp_halfpot cpu1
@@ -215,10 +215,10 @@ The output is a leaderboard and a head-to-head grid:
 ...
 
 === leaderboard =====================================================
-bot                  net matches        won    bb/100   hands  viol  norm
-py_tight          +86636      16   13 (81%)      61.3    1414     0     0
-js_lag            +53266      16   11 (69%)      35.1    1518     0     0
-cpp_equity        +37502      16   10 (62%)      33.9    1106     0     0
+bot                  net matches        won    bb/100   hands  viol  norm   tmo
+py_tight          +86636      16   13 (81%)      61.3    1414     0     0     0
+js_lag            +53266      16   11 (69%)      35.1    1518     0     0     0
+cpp_equity        +37502      16   10 (62%)      33.9    1106     0     0     0
 ...
 
 === head to head, net big blinds =====================================
