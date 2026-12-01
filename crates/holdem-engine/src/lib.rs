@@ -1,5 +1,6 @@
 //! The match engine: hand loop, betting rules, and the agent bindings.
 
+pub mod affinity;
 pub mod events;
 pub mod protocol;
 pub mod seated;
