@@ -388,6 +388,7 @@ pub fn run(argv: &[String], label: &str, run_dir: &std::path::Path) -> Result<bo
         big_blind: 100,
         ante: 0,
         max_hands: Some(200),
+        entry_timeout_ms: ENTRY_TIMEOUT.as_millis() as u64,
         action_timeout_ms: ACTION_TIMEOUT.as_millis() as u64,
         time_bank_ms: Some(60_000),
         rng_seed: 0x5EED_1234,

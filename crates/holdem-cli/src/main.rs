@@ -36,6 +36,9 @@ OPTIONS:
     --fixed-stacks     Reset every stack before each hand, so nobody busts and
                        the match always plays its full --hands limit. Turns the
                        result into a win rate instead of a coin flip.
+    --timeout <S>      Seconds per decision before the time bank opens; 0 for
+                       no limit. Decimals allowed [default: 20]
+    --time-bank <S>    Seconds of one-per-match extension; 0 for none [default: 60]
     --samples <N>      preflop-table only: rollouts per hand class [default: 20000]
     --csv              preflop-table only: machine-readable output
     --quiet            Print only the final report
@@ -61,6 +64,17 @@ struct Args {
     bots: Vec<String>,
     quiet: bool,
     fixed_stacks: bool,
+    timeout_ms: u64,
+    time_bank_ms: u64,
+}
+
+/// Seconds, possibly fractional, as whole milliseconds.
+fn parse_seconds(flag: &str, value: &str) -> Result<u64, String> {
+    let secs: f64 = value.parse().map_err(|e| format!("{flag}: {e}"))?;
+    if !secs.is_finite() || secs < 0.0 {
+        return Err(format!("{flag}: expected a number of seconds, got {value:?}"));
+    }
+    Ok((secs * 1000.0).round() as u64)
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -81,6 +95,8 @@ fn parse_args() -> Result<Args, String> {
         bots: Vec::new(),
         quiet: false,
         fixed_stacks: false,
+        timeout_ms: 20_000,
+        time_bank_ms: 60_000,
     };
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -135,6 +151,14 @@ fn parse_args() -> Result<Args, String> {
             }
             "--bot" => {
                 a.bots.push(next(i)?);
+                i += 1;
+            }
+            "--timeout" => {
+                a.timeout_ms = parse_seconds("--timeout", &next(i)?)?;
+                i += 1;
+            }
+            "--time-bank" => {
+                a.time_bank_ms = parse_seconds("--time-bank", &next(i)?)?;
                 i += 1;
             }
             other => return Err(format!("unknown argument {other:?}\n\n{USAGE}")),
@@ -337,9 +361,10 @@ fn main() {
         ante: 0,
         max_hands: Some(args.hands),
         seed,
-        action_timeout_ms: 20_000,
-        time_bank_ms: Some(60_000),
+        action_timeout_ms: args.timeout_ms,
+        time_bank_ms: (args.time_bank_ms > 0).then_some(args.time_bank_ms),
         fixed_stacks: args.fixed_stacks,
+        ..MatchConfig::default()
     };
 
     if args.tournament {

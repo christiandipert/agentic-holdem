@@ -105,8 +105,8 @@ pub fn run_match(
 pub fn print_report(summary: &MatchSummary, cfg: &MatchConfig) {
     println!("\n=== match report ===========================================");
     println!(
-        "{:<16} {:>9} {:>9} {:>9} {:>7} {:>7} {:>6} {:>5} {:>5}",
-        "agent", "chips", "net", "bb/100", "hands", "actions", "won", "viol", "norm"
+        "{:<16} {:>9} {:>9} {:>9} {:>7} {:>7} {:>6} {:>5} {:>5} {:>5} {:>5}",
+        "agent", "chips", "net", "bb/100", "hands", "actions", "won", "viol", "norm", "tmo", "bank"
     );
 
     let mut order: Vec<usize> = (0..summary.seats.len()).collect();
@@ -115,7 +115,7 @@ pub fn print_report(summary: &MatchSummary, cfg: &MatchConfig) {
     for i in order {
         let s = &summary.seats[i];
         println!(
-            "{:<16} {:>9} {:>+9} {:>9.1} {:>7} {:>7} {:>6} {:>5} {:>5}",
+            "{:<16} {:>9} {:>+9} {:>9.1} {:>7} {:>7} {:>6} {:>5} {:>5} {:>5} {:>5}",
             s.name,
             s.chips,
             s.net,
@@ -125,6 +125,8 @@ pub fn print_report(summary: &MatchSummary, cfg: &MatchConfig) {
             s.stats.hands_won,
             s.stats.violations,
             s.stats.normalizations,
+            s.stats.timeouts,
+            if s.stats.bank_used { "used" } else { "-" },
         );
     }
 

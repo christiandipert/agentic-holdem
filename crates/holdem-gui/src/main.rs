@@ -173,9 +173,9 @@ fn start_match(args: &Args) -> Result<Receiver<MatchEvent>, String> {
         ante: 0,
         max_hands: Some(args.hands),
         seed: args.seed,
-        action_timeout_ms: 20_000,
-        time_bank_ms: Some(60_000),
         fixed_stacks: false,
+        // The 10 s / 20 s / 60 s clock from `AGENT_SPEC.md` §3.
+        ..MatchConfig::default()
     };
 
     let (tx, rx) = sync_channel::<MatchEvent>(1);

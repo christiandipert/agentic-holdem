@@ -36,6 +36,7 @@ struct Totals {
     actions: u64,
     violations: u32,
     normalizations: u32,
+    timeouts: u32,
 }
 
 impl Default for Totals {
@@ -48,6 +49,7 @@ impl Default for Totals {
             actions: 0,
             violations: 0,
             normalizations: 0,
+            timeouts: 0,
         }
     }
 }
@@ -173,6 +175,7 @@ fn record(
         t.actions += seat.stats.actions as u64;
         t.violations += seat.stats.violations;
         t.normalizations += seat.stats.normalizations;
+        t.timeouts += seat.stats.timeouts;
         *head_to_head.entry((name, opponent)).or_insert(0) += seat.net;
     }
 }
@@ -189,12 +192,12 @@ fn leaderboard(totals: &HashMap<String, Totals>, big_blind: u64, fixed_stacks: b
 
     println!("\n=== leaderboard =====================================================");
     println!(
-        "{:<14} {:>9} {:>7} {:>10} {:>9} {:>7} {:>5} {:>5}",
-        "bot", "net", "matches", "won", "bb/100", "hands", "viol", "norm"
+        "{:<14} {:>9} {:>7} {:>10} {:>9} {:>7} {:>5} {:>5} {:>5}",
+        "bot", "net", "matches", "won", "bb/100", "hands", "viol", "norm", "tmo"
     );
     for (name, t) in rows {
         println!(
-            "{:<14} {:>+9} {:>7} {:>10} {:>9.1} {:>7} {:>5} {:>5}",
+            "{:<14} {:>+9} {:>7} {:>10} {:>9.1} {:>7} {:>5} {:>5} {:>5}",
             name,
             t.net,
             t.matches,
@@ -203,6 +206,7 @@ fn leaderboard(totals: &HashMap<String, Totals>, big_blind: u64, fixed_stacks: b
             t.hands,
             t.violations,
             t.normalizations,
+            t.timeouts,
         );
     }
     println!("\nnet is chips won or lost across every match, and is what the table is ranked on.");

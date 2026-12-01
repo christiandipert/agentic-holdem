@@ -226,9 +226,11 @@ pub struct PlayerView<'a> {
     /// Every action taken this hand, in order. The agent may ignore it.
     pub hand_log: &'a [LoggedAction],
 
-    /// Milliseconds left for this decision. Advisory in this build: see `AGENT_SPEC.md` §3.
+    /// Milliseconds allowed for this decision, before the time bank. Enforced
+    /// for subprocess bots; see `AGENT_SPEC.md` §3. `0` means no limit.
     pub time_remaining_ms: u64,
-    /// Remaining one-per-run time bank, or `None` once spent.
+    /// The one-per-run time bank, or `None` once spent. If the decision runs
+    /// past `time_remaining_ms` the bank opens by itself and is then gone.
     pub time_bank_remaining_ms: Option<u64>,
 }
 
@@ -303,6 +305,8 @@ pub struct MatchContext {
     pub big_blind: Chips,
     pub ante: Chips,
     pub max_hands: Option<u32>,
+    /// How long `entry` may take before the seat is disqualified. `0` means no limit.
+    pub entry_timeout_ms: u64,
     pub action_timeout_ms: u64,
     pub time_bank_ms: Option<u64>,
     /// This agent's own RNG stream, independent of the deck's. Use it instead of

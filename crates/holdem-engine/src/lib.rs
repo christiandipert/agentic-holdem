@@ -7,6 +7,6 @@ pub mod subprocess;
 pub mod table;
 
 pub use events::{MatchEvent, Observer, Outcome};
-pub use seated::{Fault, Native, Seated};
+pub use seated::{Fault, Native, Seated, Turn};
 pub use subprocess::{BotSpec, SubprocessAgent};
 pub use table::{MatchConfig, SeatStats, Table};

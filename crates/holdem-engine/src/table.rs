@@ -1,7 +1,7 @@
 //! The hand loop: blinds, betting rounds, showdown, and payout.
 
 use crate::events::{MatchEvent, Observer, Outcome};
-use crate::seated::{Fault, Seated};
+use crate::seated::{Fault, Seated, Turn};
 use holdem_agent::{
     Action, Card, Chips, HandResult, HandStart, LoggedAction, MatchContext, PlayerView, PotResult,
     SeatId, SeatPublic, SeatStatus, Street,
@@ -16,8 +16,13 @@ pub struct MatchConfig {
     pub ante: Chips,
     pub max_hands: Option<u32>,
     pub seed: u64,
-    /// Advisory in this build: sent to bots, not enforced. See `PLAN.md` §4.
+    /// How long a bot may take to answer `entry`. `0` means no limit.
+    pub entry_timeout_ms: u64,
+    /// How long a bot may take over one decision before its time bank opens
+    /// (`AGENT_SPEC.md` §3.1). `0` means no limit. Enforced by the binding,
+    /// so it holds for subprocess bots; see `Native` for the in-process case.
     pub action_timeout_ms: u64,
+    /// The one extension per match (`AGENT_SPEC.md` §3.2). `None` for no bank.
     pub time_bank_ms: Option<u64>,
     /// Reset every stack to `starting_stack` before each hand.
     ///
@@ -40,6 +45,7 @@ impl Default for MatchConfig {
             ante: 0,
             max_hands: Some(200),
             seed: 1,
+            entry_timeout_ms: 10_000,
             action_timeout_ms: 20_000,
             time_bank_ms: Some(60_000),
             fixed_stacks: false,
@@ -62,6 +68,11 @@ pub struct SeatStats {
     pub normalizations: u32,
     /// Tier 2: an illegal or unusable action replaced by check-or-fold.
     pub violations: u32,
+    /// Decisions with no answer inside the deadline and the bank. Each one is
+    /// also counted in `violations`.
+    pub timeouts: u32,
+    /// The one-per-match time bank has been opened.
+    pub bank_used: bool,
     pub hands_won: u32,
 }
 
@@ -73,6 +84,11 @@ struct Seat {
     hole: [Card; 2],
     acted: bool,
     stack_at_hand_start: Chips,
+    /// What is left of the time bank: all of it, or `None` once opened.
+    bank_left: Option<Chips>,
+    /// The seat's last decision was a timeout. Missing the next one as well
+    /// gets it disqualified; any answer at all clears it.
+    missed_last: bool,
 }
 
 impl Seat {
@@ -120,6 +136,8 @@ impl Table {
                 hole: [Card(0); 2],
                 acted: false,
                 stack_at_hand_start: cfg.starting_stack,
+                bank_left: cfg.time_bank_ms,
+                missed_last: false,
             })
             .collect();
         Table {
@@ -231,15 +249,14 @@ impl Table {
                 big_blind: self.cfg.big_blind,
                 ante: self.cfg.ante,
                 max_hands: self.cfg.max_hands,
+                entry_timeout_ms: self.cfg.entry_timeout_ms,
                 action_timeout_ms: self.cfg.action_timeout_ms,
                 time_bank_ms: self.cfg.time_bank_ms,
                 rng_seed: holdem_core::agent_seed(self.cfg.seed, i as u8),
                 fixed_stacks: self.cfg.fixed_stacks,
             };
             if let Err(e) = self.agents[i].entry(&ctx) {
-                self.seats[i].status = SeatStatus::Disqualified;
-                let why = format!("failed to start: {e}");
-                self.emit(MatchEvent::SeatDisqualified { seat: i as SeatId, why });
+                self.kill_seat(i, &format!("failed to start: {e}"));
             }
         }
     }
@@ -456,8 +473,11 @@ impl Table {
         amt
     }
 
+    /// Disqualify a seat for the rest of the match and stop its bot. Its chips
+    /// stay where they are; it is simply never dealt in or consulted again.
     fn kill_seat(&mut self, i: usize, why: &str) {
         self.seats[i].status = SeatStatus::Disqualified;
+        self.agents[i].abandon();
         let ev = MatchEvent::SeatDisqualified {
             seat: i as SeatId,
             why: why.to_string(),
@@ -507,15 +527,38 @@ impl Table {
                 min_raise_to,
                 max_raise_to,
             });
-            let requested = self.ask(i, street, hand_number, to_call, min_raise_to, max_raise_to, current_bet);
+            let turn = self.ask(i, street, hand_number, to_call, min_raise_to, max_raise_to, current_bet);
 
-            let (action, resolution) = match requested {
-                Ok(a) => Self::resolve(a, to_call, min_raise_to, max_raise_to, current_bet),
+            if turn.used_bank {
+                // Spent whether or not an answer then arrived inside it.
+                self.seats[i].bank_left = None;
+                self.stats[i].bank_used = true;
+                self.emit(MatchEvent::TimeBankUsed { seat: i as SeatId });
+            }
+
+            let (action, resolution) = match turn.reply {
+                Ok(a) => {
+                    self.seats[i].missed_last = false;
+                    Self::resolve(a, to_call, min_raise_to, max_raise_to, current_bet)
+                }
                 Err(fault) => {
-                    let fatal = fault.is_fatal();
                     let msg = fault.to_string();
-                    if fatal {
-                        self.kill_seat(i, &format!("unreachable ({msg})"));
+                    match fault {
+                        Fault::Dead(_) => self.kill_seat(i, &format!("unreachable ({msg})")),
+                        Fault::Timeout { .. } => {
+                            self.stats[i].timeouts += 1;
+                            // One miss is a penalty, as the spec promises. A
+                            // second in a row means the bot has most likely
+                            // stopped answering for good, and every further
+                            // request would stall the match for a full
+                            // deadline, so the seat goes.
+                            if self.seats[i].missed_last {
+                                self.kill_seat(i, "missed two decisions in a row");
+                            }
+                            self.seats[i].missed_last = true;
+                        }
+                        // A bad answer is still an answer.
+                        Fault::Protocol(_) => self.seats[i].missed_last = false,
                     }
                     (
                         if to_call == 0 { Action::Check } else { Action::Fold },
@@ -623,7 +666,7 @@ impl Table {
         min_raise_to: Chips,
         max_raise_to: Chips,
         current_bet: Chips,
-    ) -> Result<Action, Fault> {
+    ) -> Turn {
         let snapshot: Vec<SeatPublic> = (0..self.n()).map(|k| self.seats[k].public(k as SeatId)).collect();
         let pot: Chips = self.seats.iter().map(|s| s.committed).sum();
         let view = PlayerView {
@@ -642,7 +685,7 @@ impl Table {
             seats: &snapshot,
             hand_log: &self.hand_log,
             time_remaining_ms: self.cfg.action_timeout_ms,
-            time_bank_remaining_ms: self.cfg.time_bank_ms,
+            time_bank_remaining_ms: self.seats[i].bank_left,
         };
         self.agents[i].on_action(&view)
     }
