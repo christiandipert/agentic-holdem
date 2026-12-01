@@ -152,7 +152,8 @@ mod tests {
         // middle — 16 chips — can only be won by seats 3 and 4, so it is one
         // pot, split 8 and 8. Splitting it level by level instead makes two
         // odd layers (5 and 3 chips) and hands the odd chip of each to the
-        // same seat: 7 and 9.
+        // same seat, the first winner left of the button: seat 3 gets 9 and
+        // seat 4 gets 7.
         let layers = build_layers(&[1, 2, 3, 5, 5], &[false, false, false, true, true]);
         let paid: Vec<(SeatId, Chips)> = layers
             .iter()
