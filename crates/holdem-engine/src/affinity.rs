@@ -110,9 +110,10 @@ pub fn plan_for(cpus: &[Cpu], allowed: &[usize], seats: usize) -> Pinning {
     if cores.len() < seats {
         let slower = usable.iter().any(|c| c.max_khz < fastest);
         return Pinning::Unpinned(format!(
-            "{seats} bots but only {} {}physical cores available{}",
+            "{seats} bots but only {} {}physical core{} available{}",
             cores.len(),
             if slower { "of the fastest type of " } else { "" },
+            if cores.len() == 1 { "" } else { "s" },
             if slower { "; no bot is put on a slower core than another" } else { "" },
         ));
     }

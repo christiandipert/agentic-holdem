@@ -3,6 +3,7 @@
 //! Shared by the single-match command and the tournament, so both report the
 //! same numbers computed the same way.
 
+use holdem_engine::affinity::{self, Pinning};
 use holdem_engine::{MatchConfig, Observer, SeatStats, Seated, Table};
 use holdem_registry::Launch;
 use std::path::Path;
@@ -12,6 +13,8 @@ pub struct SeatResult {
     pub chips: u64,
     pub net: i64,
     pub stats: SeatStats,
+    /// Where it ran: `cpu3`, or why it was not pinned on its own.
+    pub placement: String,
 }
 
 pub struct MatchSummary {
@@ -22,6 +25,8 @@ pub struct MatchSummary {
     /// Stacks were restored before every hand, so `chips` is not a result and
     /// `net` is.
     pub fixed_stacks: bool,
+    /// Why nothing was pinned, when nothing was.
+    pub unpinned: Option<String>,
 }
 
 impl MatchSummary {
@@ -58,13 +63,25 @@ pub fn run_match(
 ) -> Result<MatchSummary, String> {
     std::fs::create_dir_all(run_dir).map_err(|e| format!("cannot create {}: {e}", run_dir.display()))?;
 
+    // One physical core per bot, planned from this machine's layout
+    // (`PLAN.md` Addendum B). Planned per match, so a tournament that is
+    // started under `taskset` or on a different lab machine still fits.
+    let pinning = affinity::plan(bots.len());
+
     // `holdem_bots::seat` decides in-process versus subprocess. Everything
     // below this line is identical either way, which is the point of the
     // `Seated` interface.
     let mut agents: Vec<Box<dyn Seated>> = Vec::new();
-    for bot in bots {
+    let mut placement: Vec<String> = Vec::new();
+    for (i, bot) in bots.iter().enumerate() {
         let errpath = run_dir.join(format!("{}.stderr", bot.name));
-        agents.push(holdem_bots::seat(bot, &errpath)?);
+        let cpu = pinning.cpu(i);
+        agents.push(holdem_bots::seat(bot, &errpath, cpu)?);
+        placement.push(match cpu {
+            _ if holdem_bots::native_name(bot).is_some() => "in-process, on the arena's thread".into(),
+            Some(cpu) => format!("cpu{cpu}"),
+            None => "unpinned".into(),
+        });
     }
 
     let mut table = Table::new(cfg.clone(), agents);
@@ -89,6 +106,7 @@ pub fn run_match(
             chips: table.stack(i),
             net: table.net(i),
             stats: table.stats[i].clone(),
+            placement: placement[i].clone(),
         })
         .collect();
 
@@ -98,6 +116,10 @@ pub fn run_match(
         conserved: total == cfg.starting_stack * seats.len() as u64,
         fixed_stacks: cfg.fixed_stacks,
         seats,
+        unpinned: match pinning {
+            Pinning::Unpinned(why) => Some(why),
+            Pinning::Pinned(_) => None,
+        },
     })
 }
 
@@ -144,5 +166,13 @@ pub fn print_report(summary: &MatchSummary, cfg: &MatchConfig) {
             "fixed stacks: every hand started from {}, so `chips` is not a result — `net` is.",
             cfg.starting_stack
         );
+    }
+    match &summary.unpinned {
+        Some(why) => println!("cpu: UNPINNED — {why}"),
+        None => {
+            let seats: Vec<String> =
+                summary.seats.iter().map(|s| format!("{} {}", s.name, s.placement)).collect();
+            println!("cpu: pinned, one physical core per subprocess bot — {}", seats.join(", "));
+        }
     }
 }

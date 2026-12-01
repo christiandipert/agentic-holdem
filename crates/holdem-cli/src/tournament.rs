@@ -85,6 +85,7 @@ pub fn run(
         base.max_hands.unwrap_or(0),
         base.seed
     );
+    println!("cpu: {}", holdem_engine::affinity::plan(2).describe());
     println!("(replay this tournament exactly with --seed {})\n", base.seed);
 
     let mut totals: HashMap<String, Totals> = HashMap::new();

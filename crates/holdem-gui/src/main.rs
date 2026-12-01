@@ -160,10 +160,13 @@ fn start_match(args: &Args) -> Result<Receiver<MatchEvent>, String> {
 
     // In-process or subprocess, decided in one shared place so the viewer and
     // the command line seat a given bot identically.
+    // One physical core per bot, exactly as the command line plans it.
+    let pinning = holdem_engine::affinity::plan(bots.len());
+    eprintln!("cpu: {}", pinning.describe());
     let mut agents: Vec<Box<dyn Seated>> = Vec::new();
-    for bot in &bots {
+    for (i, bot) in bots.iter().enumerate() {
         let errpath = run_dir.join(format!("{}.stderr", bot.name));
-        agents.push(holdem_bots::seat(bot, &errpath)?);
+        agents.push(holdem_bots::seat(bot, &errpath, pinning.cpu(i))?);
     }
 
     let cfg = MatchConfig {
