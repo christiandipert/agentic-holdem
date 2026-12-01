@@ -6,7 +6,7 @@ they speak line-oriented JSON over stdin/stdout, so the engine cannot tell a Rus
 - **`AGENT_SPEC.md`** — **start here if you are writing a bot.** The normative, language-independent description of the interface and the game.
 - **`bots/README.md`** — the bots that ship with it, and how to register your own.
 - **`PLAN.md`** — the platform design and the reasoning behind it, including the language-agnostic contract (Addendum A) and CPU affinity (Addendum B). **`SPEC.md`** is the project brief.
-- **[Project record](#project-record)** — for CS 378: starting point, what changed since the proposal, who built what, and how we used coding agents.
+- **[Project record](#project-record)** — for CS 378: starting point, reused libraries, what changed since the proposal, and who built what.
 
 ## Quick start
 
@@ -272,23 +272,6 @@ Commits `dbccc94` to `d3bd2e7`.
   real bug in the pot code, now fixed (`5885e49`). Tests: `crates/holdem-engine/tests/known_hands.rs`.
 - **CPU pinning.** One physical core per bot, planned from each machine's own CPU layout. Code:
   `crates/holdem-engine/src/affinity.rs`; tests: `crates/holdem-engine/tests/pinning.rs`.
-
-### How we used coding agents
-
-We both used Claude Code with Claude Opus; every commit after the first carries its `Co-Authored-By` line.
-
-**Thomas.** Claude read the repository and the proposal, found the gaps between what was promised and what was
-built, and proposed a plan for each step. Thomas chose what to build and settled the open decisions: disqualify a
-bot after two missed deadlines in a row, rather than never or after the first; build CPU pinning rather than only
-soften the documentation; plan cores from each machine's layout rather than from `PLAN.md`'s fixed table. Claude
-wrote the code and tests, and Thomas reviewed each step's diff before it went into the pull request.
-
-Agent output was checked against things outside the code: expected results worked out by hand from the rules of
-poker, bugs planted on purpose to confirm a test fails, and the kernel's own view of each bot's CPUs in
-`/proc/<pid>/status`. That checking caught the agent's own mistakes as well as the engine's: a test that expected
-"two pair" for K K A 9 7, which is one pair; a test that checked a disqualified bot was dead only after the
-match, when the point is that it dies at once; and a test gap where the command line could drop the CPU plan
-while the report still claimed it.
 
 ### Known limitations
 
