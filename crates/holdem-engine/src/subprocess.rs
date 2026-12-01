@@ -33,6 +33,9 @@ pub struct BotSpec {
     /// Program and arguments, e.g. `["python3", "bots/py_caller/bot.py"]`.
     pub argv: Vec<String>,
     pub cwd: Option<String>,
+    /// Pin the bot, and everything it starts, to this logical CPU. Chosen by
+    /// `affinity::plan`; `None` runs it wherever the scheduler likes.
+    pub cpu: Option<usize>,
 }
 
 impl BotSpec {
@@ -41,6 +44,7 @@ impl BotSpec {
             name: name.to_string(),
             argv: argv.iter().map(|s| s.to_string()).collect(),
             cwd: None,
+            cpu: None,
         }
     }
 }
@@ -108,10 +112,22 @@ impl SubprocessAgent {
             cmd.current_dir(cwd);
         }
 
-        // This is where `pre_exec` will pin the child to its core once
-        // Addendum B lands; affinity is inherited, so it covers anything the
-        // bot itself spawns.
-        let mut child = cmd.spawn()?;
+        // Pin in the child between fork and exec, so the bot never runs a
+        // single instruction anywhere else. Affinity is inherited, so this
+        // covers every thread and process the bot itself starts.
+        #[cfg(unix)]
+        if let Some(cpu) = spec.cpu {
+            use std::os::unix::process::CommandExt;
+            // SAFETY: pin_current is one system call on a stack value; it
+            // neither allocates nor locks, which is what pre_exec requires.
+            unsafe {
+                cmd.pre_exec(move || crate::affinity::pin_current(cpu));
+            }
+        }
+        let mut child = cmd.spawn().map_err(|e| match spec.cpu {
+            Some(cpu) => std::io::Error::new(e.kind(), format!("{e} (pinned to cpu{cpu})")),
+            None => e,
+        })?;
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
 
