@@ -290,9 +290,6 @@ poker, bugs planted on purpose to confirm a test fails, and the kernel's own vie
 match, when the point is that it dies at once; and a test gap where the command line could drop the CPU plan
 while the report still claimed it.
 
-**Chris.** *TODO(Chris): how you directed the agent, a decision that was yours rather than its, and something it
-got wrong that you caught.*
-
 ### Known limitations
 
 - **An in-process Rust bot that loops forever hangs the match.** It runs on the engine's own thread, which cannot
