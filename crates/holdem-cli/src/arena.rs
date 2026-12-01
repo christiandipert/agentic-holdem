@@ -176,3 +176,39 @@ pub fn print_report(summary: &MatchSummary, cfg: &MatchConfig) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_match_runs_each_bot_where_the_report_says() {
+        // The report is only worth anything if it is true. The fixture bot
+        // writes the CPUs the kernel lets it use; compare that with what the
+        // report claims for every seat.
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../holdem-engine/tests/fixtures/pin_report_bot.py");
+        let bot = |name: &str| Launch {
+            name: name.into(),
+            argv: vec!["python3".into(), fixture.to_str().unwrap().into()],
+        };
+        let run_dir = std::env::temp_dir().join("holdem-tests").join("arena-pinning");
+        let cfg = MatchConfig { max_hands: Some(2), ..MatchConfig::default() };
+        let summary = run_match(&cfg, &[bot("a"), bot("b")], &run_dir, None).unwrap();
+
+        if let Some(why) = &summary.unpinned {
+            eprintln!("skipping: this machine cannot pin two bots ({why})");
+            return;
+        }
+        for (seat, name) in ["a", "b"].iter().enumerate() {
+            let text = std::fs::read_to_string(run_dir.join(format!("{name}.stderr"))).unwrap();
+            let seen = text.lines().find_map(|l| l.strip_prefix("self ")).unwrap().trim();
+            assert_eq!(
+                format!("cpu{seen}"),
+                summary.seats[seat].placement,
+                "seat {seat} ran somewhere other than its report says"
+            );
+        }
+    }
+}
