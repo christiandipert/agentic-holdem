@@ -97,6 +97,12 @@ impl Observer for TextObserver {
                 println!("      {} {}{detail}{allin}", self.name(*seat), action.as_str());
             }
 
+            MatchEvent::TimeBankUsed { seat } => {
+                // Reported even under --quiet: it happens once per bot per
+                // match at most, and it is the clue to a slow decision.
+                println!("      ~ {} ran out of time and used its time bank", self.name(*seat));
+            }
+
             MatchEvent::PotAwarded { amount, winners, hand_class, showdown } => {
                 if !self.verbose {
                     return;

@@ -43,6 +43,7 @@ pub fn entry_msg(id: u64, ctx: &MatchContext) -> Value {
         "big_blind": ctx.big_blind,
         "ante": ctx.ante,
         "max_hands": ctx.max_hands,
+        "entry_timeout_ms": ctx.entry_timeout_ms,
         "action_timeout_ms": ctx.action_timeout_ms,
         "time_bank_ms": ctx.time_bank_ms,
         "rng_seed": ctx.rng_seed,

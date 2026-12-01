@@ -49,10 +49,11 @@ pub fn native_name(launch: &Launch) -> Option<&str> {
 
 /// Turn a resolved bot into a seated one, in-process or as a child process.
 ///
-/// `stderr_path` is only used for a subprocess: an in-process bot shares the
-/// arena's own stderr, which is another small difference worth knowing about
-/// before choosing the binding.
-pub fn seat(launch: &Launch, stderr_path: &Path) -> Result<Box<dyn Seated>, String> {
+/// `stderr_path` and `cpu` are only used for a subprocess: an in-process bot
+/// shares the arena's own stderr and the arena's own thread, so it can be
+/// neither captured nor pinned on its own. Those are two more differences
+/// worth knowing about before choosing the binding.
+pub fn seat(launch: &Launch, stderr_path: &Path, cpu: Option<usize>) -> Result<Box<dyn Seated>, String> {
     if let Some(name) = native_name(launch) {
         return native(name).ok_or_else(|| {
             format!(
@@ -63,7 +64,8 @@ pub fn seat(launch: &Launch, stderr_path: &Path) -> Result<Box<dyn Seated>, Stri
     }
 
     let argv: Vec<&str> = launch.argv.iter().map(String::as_str).collect();
-    let spec = BotSpec::new(&launch.name, &argv);
+    let mut spec = BotSpec::new(&launch.name, &argv);
+    spec.cpu = cpu;
     SubprocessAgent::spawn(&spec, stderr_path)
         .map(|a| Box::new(a) as Box<dyn Seated>)
         .map_err(|e| format!("failed to launch {}: {e}", launch.argv.join(" ")))
@@ -103,7 +105,7 @@ mod tests {
         // The stderr path is unused for a native bot, so a path that could not
         // be created is proof that nothing was spawned.
         let nowhere = Path::new("/definitely/not/a/directory/x.stderr");
-        let seated = match seat(&launch(&["native:minimal"]), nowhere) {
+        let seated = match seat(&launch(&["native:minimal"]), nowhere, Some(1)) {
             Ok(s) => s,
             Err(e) => panic!("in-process seating should not touch the disk: {e}"),
         };
@@ -112,7 +114,7 @@ mod tests {
 
     #[test]
     fn an_unknown_in_process_name_lists_the_alternatives() {
-        let err = match seat(&launch(&["native:nope"]), Path::new("/tmp/x.stderr")) {
+        let err = match seat(&launch(&["native:nope"]), Path::new("/tmp/x.stderr"), None) {
             Err(e) => e,
             Ok(_) => panic!("an unknown in-process name must not resolve"),
         };
