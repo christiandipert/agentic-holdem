@@ -298,3 +298,72 @@ fn the_odd_chip_goes_to_the_first_winner_left_of_the_button() {
     assert_eq!(o.pots[0].1, vec![0, 2], "the folded seat wins nothing");
     assert_eq!(o.stacks, vec![10_012, 9_975, 10_013]);
 }
+
+// ------------------------------------------------------------------ side pots
+
+/// Checks and calls through hand 1, then goes all-in on every decision.
+struct ShoveFromHand2;
+
+impl Agent for ShoveFromHand2 {
+    fn name(&self) -> &str {
+        "shove_from_hand_2"
+    }
+    fn entry(&mut self, _: &MatchContext) {}
+    fn on_action(&mut self, v: &PlayerView<'_>) -> Action {
+        if v.hand_number >= 2 {
+            Action::AllIn
+        } else if v.to_call == 0 {
+            Action::Check
+        } else {
+            Action::Call
+        }
+    }
+}
+
+#[test]
+fn a_short_all_in_wins_only_the_main_pot() {
+    // Every seat starts on 10,000, so hand 1 makes the stacks uneven.
+    //
+    // Hand 1, blinds 50/100, everyone checks or calls: a 300 pot.
+    //   Board Ks Kd 7c 4h 2s
+    //   seat 0  3c 5d  ->  K K 7 5 4
+    //   seat 1  Ah 9c  ->  K K A 9 7
+    //   seat 2  Ad 9h  ->  K K A 9 7
+    // Each has one pair, the board's kings. Seats 1 and 2 tie on the A 9 7
+    // kickers and split 300; seat 0's 7 5 4 loses its 100.
+    //   stacks: 9,900 / 10,050 / 10,050
+    //
+    // Hand 2, everyone all-in. Seat 0 can only put in 9,900, so:
+    //   main pot  3 x 9,900          = 29,700, any of the three can win it
+    //   side pot  2 x (10,050-9,900) =    300, only seats 1 and 2 can
+    //   Board 2c 7d 9s Jh 3c
+    //   seat 0  As Ad  ->  pair of aces, the best hand: wins the main pot
+    //   seat 1  Ks Kd  ->  pair of kings: best of the two in the side pot
+    //   seat 2  Qs Qd  ->  pair of queens: wins nothing
+    //   stacks: 29,700 / 300 / 0
+    //
+    // An engine that ignored eligibility would give seat 0 all 30,000.
+    let agents = vec![
+        seat(ShoveFromHand2),
+        seat(ShoveFromHand2),
+        seat(ShoveFromHand2),
+    ];
+    let hand1 = deck(&["3c 5d", "Ah 9c", "Ad 9h"], "Ks Kd 7c 4h 2s");
+    let hand2 = deck(&["As Ad", "Ks Kd", "Qs Qd"], "2c 7d 9s Jh 3c");
+    let o = play(agents, vec![hand1, hand2]);
+
+    assert_eq!(
+        o.pots[0],
+        (300, vec![1, 2], Some("pair".into())),
+        "hand 1 is a split"
+    );
+    assert_eq!(
+        o.pots[1..],
+        [
+            (29_700, vec![0], Some("pair".into())),
+            (300, vec![1], Some("pair".into())),
+        ],
+        "hand 2: main pot to seat 0, side pot to seat 1"
+    );
+    assert_eq!(o.stacks, vec![29_700, 300, 0]);
+}
