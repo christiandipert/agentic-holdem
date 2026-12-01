@@ -10,5 +10,5 @@ holdem-core = { workspace = true }
 serde_json = { workspace = true }
 rand = { workspace = true }
 rand_chacha = { workspace = true }
-# NOTE: `libc` will be needed when CPU pinning lands (PLAN.md Addendum B).
-# Deliberately absent now so there is no unused dependency.
+# sched_setaffinity / sched_getaffinity for CPU pinning (src/affinity.rs).
+libc = { workspace = true }

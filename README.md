@@ -10,6 +10,9 @@ stdin/stdout, so the engine cannot tell a Rust bot from a Python one.
   language-agnostic contract (Addendum A) and CPU affinity (Addendum B).
 - **`AGENT_SPEC.md`** — **start here if you are writing a bot.** The normative,
   language-independent description of the interface and the game.
+- **[Project record](#project-record)** — for the CS 378 final project: the
+  starting point, what changed since the proposal, reused libraries, who built
+  what, how we used coding agents, the demo commands, and known limitations.
 
 ## Running it yourself
 
@@ -79,11 +82,12 @@ seats 2   chips 10000   blinds 50/100   hands 200   seed 99
       ...
 
 === match report ===========================================
-agent                chips       net    bb/100   hands actions    won  viol  norm
-py_caller            20000    +10000     322.6      31     185     19     0     0
-cpp_halfpot              0    -10000    -322.6      31     122     12     0     0
+agent                chips       net    bb/100   hands actions    won  viol  norm   tmo  bank
+py_caller            20000    +10000     322.6      31     185     19     0     0     0     -
+cpp_halfpot              0    -10000    -322.6      31     122     12     0     0     0     -
 
 hands played: 31   chip conservation: 20000 == 20000  OK
+cpu: pinned, one physical core per subprocess bot — py_caller cpu2, cpp_halfpot cpu1
 ```
 
 Two things to notice. The match ended after 31 hands rather than the 200
@@ -109,10 +113,13 @@ back to replay the identical match.
 | `won` | hands it finished with more chips than it started |
 | `viol` | illegal actions, each replaced by check-or-fold |
 | `norm` | near-misses corrected for it, e.g. an oversized raise clamped to all-in |
+| `tmo` | decisions it failed to answer in time, bank included; each is also a `viol` |
+| `bank` | `used` once its one-per-match time bank has opened |
 
 `viol` and `norm` are the ones to watch when writing a bot: **a well-behaved
-bot scores 0 in both.** The last line re-counts every chip in play and must
-always say `OK`.
+bot scores 0 in both.** The line after the table re-counts every chip in play
+and must always say `OK`. The last line says which CPU each bot was pinned to,
+or `UNPINNED` and why.
 
 Under [`--fixed-stacks`](#measuring-properly---fixed-stacks) the stacks are
 restored before every hand, so `chips` is just the last hand's outcome and
@@ -133,6 +140,8 @@ restored before every hand, so `chips` is just the last hand's outcome and
 | `--hands <N>` | 200 | hand limit; a match also ends when someone busts |
 | `--seed <N>` | random | fixes the cards — same seed, same match |
 | `--fixed-stacks` | off | reset every stack before each hand, so nobody busts |
+| `--timeout <S>` | 20 | seconds per decision before the time bank opens; decimals allowed, 0 for no limit |
+| `--time-bank <S>` | 60 | seconds of one-per-match extension; 0 for none |
 | `--quiet` | off | print only the final report |
 | `--list-bots` | | list the registered bots and exit |
 | `--names` | | with `--list-bots`, print only names, one per line |
@@ -209,10 +218,10 @@ The output is a leaderboard and a head-to-head grid:
 ...
 
 === leaderboard =====================================================
-bot                  net matches        won    bb/100   hands  viol  norm
-py_tight          +86636      16   13 (81%)      61.3    1414     0     0
-js_lag            +53266      16   11 (69%)      35.1    1518     0     0
-cpp_equity        +37502      16   10 (62%)      33.9    1106     0     0
+bot                  net matches        won    bb/100   hands  viol  norm   tmo
+py_tight          +86636      16   13 (81%)      61.3    1414     0     0     0
+js_lag            +53266      16   11 (69%)      35.1    1518     0     0     0
+cpp_equity        +37502      16   10 (62%)      33.9    1106     0     0     0
 ...
 
 === head to head, net big blinds =====================================
@@ -409,7 +418,7 @@ seat:
 | `bot executable not found` with a *current directory* hint | you are not in the repository root; `cd` there |
 | `failed to launch python3 ...` | that runtime is not on your `PATH` |
 | `warning: skipping <bot> (not built)` at the start of a tournament | that bot's runtime or build is missing; the rest still play |
-| The match appears frozen | a bot is stuck. The deadline is not enforced yet (see **Status**), so press Ctrl+C |
+| The match pauses for 20 s or more | a bot is slow or stuck; the engine waits out its deadline and time bank, then plays check-or-fold for it. Two misses in a row and it is disqualified. Shorten the wait with `--timeout`/`--time-bank` |
 | The GUI window says *Cannot start the match* | the bot it names is missing or unbuilt; run `make` |
 | The GUI build prints `lock file version 4 requires -Znext-lockfile-bump`, or `feature edition2024 is required` | your `cargo` is too old for the viewer. Use `make gui`, which finds one that is new enough |
 | The GUI build prints `truncated or malformed archive` | an earlier build ran out of disk and left a partial `.rlib`; `cargo clean`, free space, rebuild |
@@ -631,6 +640,166 @@ prints — a chips-over-time chart, and each bot's stack with its running `viol`
 count. That count is the one to watch while debugging a bot of your own: it
 should stay at zero.
 
+## Project record
+
+CS 378 Agentic AI final project, by Thomas Pham and Chris Dipert. The proposal
+is in `SPEC.md`; `PLAN.md` is the design worked out from it before any code.
+
+### Starting point
+
+The repository began empty. Its first commit, `9dd689d` (tagged `start`), is a
+two-line README; everything else was written for this project, and nothing
+comes from course homework. To see all of it:
+
+```sh
+git diff --stat start..main
+```
+
+### Reused libraries
+
+None of them knows anything about poker. The hand evaluator, pot and side-pot
+math, betting rules, wire protocol, clock and core allocation are all in this
+repository.
+
+| Library | Used for |
+|---|---|
+| [`serde_json`](https://crates.io/crates/serde_json) | reading and writing the JSON-lines protocol |
+| [`rand`](https://crates.io/crates/rand), [`rand_chacha`](https://crates.io/crates/rand_chacha) | the seeded, reproducible shuffle |
+| [`libc`](https://crates.io/crates/libc) | `sched_setaffinity` / `sched_getaffinity` for CPU pinning |
+| [`eframe`](https://crates.io/crates/eframe) (egui) | the GUI viewer only |
+
+The bots use nothing beyond their own language's standard library.
+
+### What changed since the proposal
+
+| The proposal said | What was built | Why |
+|---|---|---|
+| heads-up Texas Hold'em | 2 to 6 seats, heads-up by default | the betting rules are written for any number of seats at no extra cost; six is the number of fast cores on the original reference host (`PLAN.md` §B.4) |
+| an `entry()` / `on_action()` interface in Rust | that interface, **plus** a JSON-lines protocol any language can speak | so bots can be written in any language; the engine cannot tell the two apart (`PLAN.md` Addendum A) |
+| about six example agents | nine: three minimal examples and six strategy bots in six languages | the examples are for copying, the six are for competing |
+| an option to request extra time, up to a cap | a time bank that opens by itself on the first overrun, once per match; two missed deadlines in a row disqualify the bot | no new action to specify or abuse, and a bot that hangs is still stopped (`PLAN.md` §3.2, `AGENT_SPEC.md` §3) |
+| errors default to folding | check if nothing is owed, otherwise fold; near-misses with one obvious meaning, such as an oversized raise, are corrected instead | folding when a check is free punishes a bot for nothing (`AGENT_SPEC.md` §5.2) |
+| evaluate existing libraries for hand evaluation | our own evaluator, which scores all 21 five-card subsets of seven cards | `PLAN.md` §5.2 planned a benchmark against existing crates as well; it was not done |
+| a command-line fallback instead of a web interface | the command line plus a native GUI viewer; no web interface | |
+| — | added: round-robin tournaments, a fixed-stacks measurement mode, a protocol checker for bots, a measured preflop table, CPU pinning | one match is too noisy to rank bots, so tournaments and fixed stacks; broken bots are cheaper to catch before a match, so the checker; several bots rank starting hands, so the table; and no bot should get a faster core than its opponent, so pinning |
+
+### Who built what
+
+**Chris Dipert** — the platform and the bots. The design (`PLAN.md`,
+`AGENT_SPEC.md`), the agent contract, cards, deck, hand evaluator and pot math,
+the wire protocol, the hand loop and betting rules, the subprocess and
+in-process bindings, the command line, the bot registry, fixed stacks,
+tournaments, the conformance checker, the preflop table, the GUI viewer, and
+all nine bots. Commits `3179f4e` to `cc8be05`.
+
+**Thomas Pham** — three things the proposal promised that the platform did not
+yet do, and the tests behind them. Commits `dbccc94` to `d3bd2e7`.
+- **The clock.** The 20 s deadline and time bank were sent to bots but never
+  enforced, so a bot that stopped answering froze the match. Now every wait is
+  bounded, late replies are discarded, and two misses in a row disqualify and
+  kill the bot. Tests: `crates/holdem-engine/tests/clock.rs`.
+- **Hands with known winners.** Scripted decks, and ten hands whose result is
+  worked out by hand. They found a real bug in the pot code, now fixed
+  (`5885e49`). Tests: `crates/holdem-engine/tests/known_hands.rs`.
+- **CPU pinning.** One physical core per bot, planned from each machine's own
+  CPU layout. Code: `crates/holdem-engine/src/affinity.rs`; tests:
+  `crates/holdem-engine/tests/pinning.rs`.
+
+### How we used coding agents
+
+We both used Claude Code with Claude Opus; every commit after the first carries
+its `Co-Authored-By` line.
+
+**Thomas.** Claude read the repository and the proposal, found the gaps
+between what was promised and what was built, and proposed a plan for each
+step. Thomas chose what to build and settled the open decisions: disqualify a
+bot after two missed deadlines in a row, rather than never or after the first;
+build CPU pinning rather than only soften the documentation; plan cores from
+each machine's layout rather than from `PLAN.md`'s fixed table. Claude wrote
+the code and tests, and Thomas reviewed each step's diff before it went into
+the pull request.
+
+Agent output was checked against things outside the code: expected results
+worked out by hand from the rules of poker, bugs planted on purpose to confirm
+a test fails, and the kernel's own view of each bot's CPUs in
+`/proc/<pid>/status`. That checking caught the agent's own mistakes as well as
+the engine's: a test that expected "two pair" for K K A 9 7, which is one pair;
+a test that checked a disqualified bot was dead only after the match, when the
+point is that it dies at once; and a test gap where the command line could drop
+the CPU plan while the report still claimed it.
+
+**Chris.** *TODO(Chris): how you directed the agent, a decision that was yours
+rather than its, and something it got wrong that you caught.*
+
+### Demo and checks
+
+Everything below runs from a fresh clone on a UT CS lab machine, with no
+credentials, paid services or private data. The first `make` downloads the Rust
+crates listed above from crates.io; nothing after that needs the network.
+
+```sh
+make              # build the engine and every bot
+make test         # every test
+make check-bots   # every bot through the protocol checker
+```
+
+A match, with the cards fixed so it replays exactly:
+
+```sh
+./target/release/holdem --chips 10000 --hands 50 --seed 42 --bot cpp_equity --bot java_nit
+```
+
+The clock, shortened to seconds. The first bot needs 1.5 s on its first two
+decisions: the time bank saves the first, the second is a timeout. The second
+bot never answers, and is disqualified after two misses:
+
+```sh
+./target/release/holdem --chips 10000 --hands 3 --seed 1 --timeout 1 --time-bank 2 \
+    --bot "python3 crates/holdem-engine/tests/fixtures/slow_bot.py 1500,1500" --bot py_caller
+./target/release/holdem --chips 10000 --hands 20 --seed 1 --timeout 1 --time-bank 2 --quiet \
+    --bot "python3 crates/holdem-engine/tests/fixtures/hang_bot.py" --bot py_caller
+```
+
+Tests whose expected results come from outside the code — worked out by hand
+in each test's comment:
+
+```sh
+cargo test --test known_hands
+```
+
+And one that catches a real bug. Put back the pot code from before the fix and
+the odd-chip hand fails, because the engine reports two pots where there is
+one; restore the fix and it passes:
+
+```sh
+git restore --source=5885e49~1 -- crates/holdem-core/src/pot.rs
+cargo test --test known_hands odd_chip     # fails: left 2, right 1
+git restore --source=HEAD -- crates/holdem-core/src/pot.rs
+cargo test --test known_hands odd_chip     # passes
+```
+
+CPU pinning: the last line of every match report says which CPU each bot ran
+on, and this checks it from the bots' side:
+
+```sh
+cargo test --test pinning
+```
+
+### Known limitations
+
+- **An in-process Rust bot that loops forever hangs the match.** It runs on
+  the engine's own thread, which cannot be interrupted; only subprocess bots
+  are clocked. `rs_minimal` is the only in-process bot.
+- **Writes to a bot are not time-limited.** A bot that stays alive but stops
+  reading its input would block the engine once about 64 KB of messages queue
+  up. The two-miss rule removes a bot that stops answering long before that.
+- **Pinning is not exclusive, and not a wall.** Other users' processes can run
+  on a bot's core, and a bot can widen its own affinity. Making either
+  impossible needs root.
+- **Not built from `PLAN.md`:** the evaluator benchmark (§5.2), the warmup pass
+  and CPU-time logging (Addendum B), and match logs with replay (§6). `PLAN.md`
+  is the design as first worked out, not a description of what exists.
+
 ## Layout
 
 ```
@@ -657,6 +826,13 @@ invariants, heads-up blind order, determinism from a seed, bot-registry
 resolution, the conformance harness's own legality rules, and a suite of
 deliberately misbehaving bots (malformed replies, mismatched ids, a bot that
 exits mid-match) to show that bad behaviour is penalised rather than fatal.
+`crates/holdem-engine/tests/clock.rs` covers the clock: a bot saved by its time
+bank, a late reply that must be discarded, a bot that hangs, and one that never
+finishes starting up.
+`crates/holdem-engine/tests/known_hands.rs` deals scripted hands whose winner
+is worked out by hand in each test's comment, not by the engine: kickers,
+flush over straight, the ace-low wheel, a counterfeited pair, split pots, the
+odd chip, and a short all-in that can win only the main pot.
 
 `make check-bots` is the other half: it runs **[the conformance
 harness](#checking-a-bot)** over every registered bot and exits non-zero if any
@@ -678,7 +854,17 @@ Implemented: the game loop and the JSON protocol, with the two-tier
 invalid-action policy (unambiguous near-misses corrected, everything else
 replaced by check-or-fold).
 
-Not yet implemented, by design — see `PLAN.md`: the 20-second deadline and the
-per-run time bank are **advisory** (sent to bots, not enforced), and CPU pinning
-is not wired up. A bot that hangs forever will currently wedge a match; one that
-crashes or exits is handled cleanly.
+Also implemented: the clock. Subprocess bots are held to the 10-second startup
+limit, the 20-second deadline, and the one-per-match 60-second time bank
+(`AGENT_SPEC.md` §3); a bot that misses two decisions in a row is disqualified
+and killed. In-process Rust bots are not clocked, because a call on the
+engine's own thread cannot be interrupted.
+
+Also implemented: CPU pinning (`AGENT_SPEC.md` §2.1). Each subprocess bot is
+pinned to its own physical core, planned from the machine's CPU layout at the
+start of every match, and the report says where each bot ran. It is not
+exclusive — the lab machines are shared — and a match with more bots than fast
+cores runs unpinned and says so.
+
+Not implemented from `PLAN.md` Addendum B: the warmup pass before hand 1,
+logging CPU time beside wall time, and a per-match host record.

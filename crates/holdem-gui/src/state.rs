@@ -229,6 +229,11 @@ impl GameState {
                 self.push(LineKind::Action, text);
             }
 
+            MatchEvent::TimeBankUsed { seat } => {
+                let text = format!("{} ran out of time and used its time bank", self.name(*seat));
+                self.push(LineKind::Bad, text);
+            }
+
             MatchEvent::PotAwarded { amount, winners, hand_class, showdown } => {
                 let names: Vec<String> = winners.iter().map(|&w| self.name(w)).collect();
                 let how = match (hand_class, showdown) {

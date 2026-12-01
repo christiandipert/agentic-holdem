@@ -72,6 +72,12 @@ pub enum MatchEvent {
         pot: Chips,
         current_bet: Chips,
     },
+    /// A decision ran past its deadline and the seat's one-per-match time
+    /// bank opened. Emitted before the `ActionTaken` for that decision, which
+    /// says whether an answer then arrived in time.
+    TimeBankUsed {
+        seat: SeatId,
+    },
     PotAwarded {
         amount: Chips,
         winners: Vec<SeatId>,

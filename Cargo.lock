@@ -60,6 +60,7 @@ version = "0.1.0"
 dependencies = [
  "holdem-agent",
  "holdem-core",
+ "libc",
  "rand",
  "rand_chacha",
  "serde_json",
