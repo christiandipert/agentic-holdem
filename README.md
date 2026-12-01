@@ -223,7 +223,11 @@ design worked out from it before any code.
 ### Starting point
 
 The repository began empty. Its first commit, `9dd689d` (tagged `start`), is a two-line README; everything else
-was written for this project, and nothing comes from course homework. To see all of it: `git diff --stat start..main`.
+was written for this project, and nothing comes from course homework. To see all of it:
+
+```sh
+git diff --stat start..main
+```
 
 ### Reused libraries
 
