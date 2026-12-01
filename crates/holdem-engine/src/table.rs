@@ -34,6 +34,13 @@ pub struct MatchConfig {
     /// hand by hand — the reset restores exactly the chips the table began
     /// with — and `Table::net` carries the cumulative result.
     pub fixed_stacks: bool,
+    /// Predetermined deals, for tests whose winner is worked out by hand.
+    ///
+    /// Hand N is dealt from `scripted_decks[N - 1]` when there is one, and from
+    /// the seeded shuffle otherwise. A scripted deck is read exactly as a real
+    /// deal: two hole cards to each seat dealt in, in seat order, then burn,
+    /// flop, burn, turn, burn, river.
+    pub scripted_decks: Vec<Vec<Card>>,
 }
 
 impl Default for MatchConfig {
@@ -49,6 +56,7 @@ impl Default for MatchConfig {
             action_timeout_ms: 20_000,
             time_bank_ms: Some(60_000),
             fixed_stacks: false,
+            scripted_decks: Vec::new(),
         }
     }
 }
@@ -127,6 +135,22 @@ impl Table {
         let n = agents.len();
         assert!(n >= 2, "need at least two seats");
         assert!(n <= holdem_agent::MAX_SEATS, "at most {} seats", holdem_agent::MAX_SEATS);
+        for (k, deck) in cfg.scripted_decks.iter().enumerate() {
+            // A short deck would panic mid-hand, and a duplicated card would
+            // make the expected winner meaningless; both are mistakes in the
+            // test, so say so before a card is dealt.
+            assert!(
+                deck.len() >= 2 * n + 8,
+                "scripted deck {} has {} cards; {n} seats need {}",
+                k + 1,
+                deck.len(),
+                2 * n + 8
+            );
+            let mut seen = std::collections::HashSet::new();
+            for c in deck {
+                assert!(seen.insert(c.0), "scripted deck {} deals {c} twice", k + 1);
+            }
+        }
         let seats = (0..n)
             .map(|_| Seat {
                 stack: cfg.starting_stack,
@@ -335,9 +359,13 @@ impl Table {
         }
 
         // --- deal
-        let mut deck = Deck::new(&DeckSource::Shuffled {
-            seed: hand_seed(self.cfg.seed, hand_number),
-        });
+        let source = match self.cfg.scripted_decks.get(hand_number as usize - 1) {
+            Some(cards) => DeckSource::Scripted(cards.clone()),
+            None => DeckSource::Shuffled {
+                seed: hand_seed(self.cfg.seed, hand_number),
+            },
+        };
+        let mut deck = Deck::new(&source);
         for i in 0..self.n() {
             if self.seats[i].can_act() {
                 self.seats[i].hole = [deck.deal(), deck.deal()];
