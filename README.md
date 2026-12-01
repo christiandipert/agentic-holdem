@@ -109,6 +109,8 @@ back to replay the identical match.
 | `won` | hands it finished with more chips than it started |
 | `viol` | illegal actions, each replaced by check-or-fold |
 | `norm` | near-misses corrected for it, e.g. an oversized raise clamped to all-in |
+| `tmo` | decisions it failed to answer in time, bank included; each is also a `viol` |
+| `bank` | `used` once its one-per-match time bank has opened |
 
 `viol` and `norm` are the ones to watch when writing a bot: **a well-behaved
 bot scores 0 in both.** The last line re-counts every chip in play and must
@@ -133,6 +135,8 @@ restored before every hand, so `chips` is just the last hand's outcome and
 | `--hands <N>` | 200 | hand limit; a match also ends when someone busts |
 | `--seed <N>` | random | fixes the cards — same seed, same match |
 | `--fixed-stacks` | off | reset every stack before each hand, so nobody busts |
+| `--timeout <S>` | 20 | seconds per decision before the time bank opens; decimals allowed, 0 for no limit |
+| `--time-bank <S>` | 60 | seconds of one-per-match extension; 0 for none |
 | `--quiet` | off | print only the final report |
 | `--list-bots` | | list the registered bots and exit |
 | `--names` | | with `--list-bots`, print only names, one per line |
@@ -409,7 +413,7 @@ seat:
 | `bot executable not found` with a *current directory* hint | you are not in the repository root; `cd` there |
 | `failed to launch python3 ...` | that runtime is not on your `PATH` |
 | `warning: skipping <bot> (not built)` at the start of a tournament | that bot's runtime or build is missing; the rest still play |
-| The match appears frozen | a bot is stuck. The deadline is not enforced yet (see **Status**), so press Ctrl+C |
+| The match pauses for 20 s or more | a bot is slow or stuck; the engine waits out its deadline and time bank, then plays check-or-fold for it. Two misses in a row and it is disqualified. Shorten the wait with `--timeout`/`--time-bank` |
 | The GUI window says *Cannot start the match* | the bot it names is missing or unbuilt; run `make` |
 | The GUI build prints `lock file version 4 requires -Znext-lockfile-bump`, or `feature edition2024 is required` | your `cargo` is too old for the viewer. Use `make gui`, which finds one that is new enough |
 | The GUI build prints `truncated or malformed archive` | an earlier build ran out of disk and left a partial `.rlib`; `cargo clean`, free space, rebuild |
@@ -657,6 +661,9 @@ invariants, heads-up blind order, determinism from a seed, bot-registry
 resolution, the conformance harness's own legality rules, and a suite of
 deliberately misbehaving bots (malformed replies, mismatched ids, a bot that
 exits mid-match) to show that bad behaviour is penalised rather than fatal.
+`crates/holdem-engine/tests/clock.rs` covers the clock: a bot saved by its time
+bank, a late reply that must be discarded, a bot that hangs, and one that never
+finishes starting up.
 
 `make check-bots` is the other half: it runs **[the conformance
 harness](#checking-a-bot)** over every registered bot and exits non-zero if any
@@ -678,7 +685,10 @@ Implemented: the game loop and the JSON protocol, with the two-tier
 invalid-action policy (unambiguous near-misses corrected, everything else
 replaced by check-or-fold).
 
-Not yet implemented, by design — see `PLAN.md`: the 20-second deadline and the
-per-run time bank are **advisory** (sent to bots, not enforced), and CPU pinning
-is not wired up. A bot that hangs forever will currently wedge a match; one that
-crashes or exits is handled cleanly.
+Also implemented: the clock. Subprocess bots are held to the 10-second startup
+limit, the 20-second deadline, and the one-per-match 60-second time bank
+(`AGENT_SPEC.md` §3); a bot that misses two decisions in a row is disqualified
+and killed. In-process Rust bots are not clocked, because a call on the
+engine's own thread cannot be interrupted.
+
+Not yet implemented, by design — see `PLAN.md`: CPU pinning is not wired up.

@@ -161,6 +161,24 @@ Not answering in time is a **penalty**, not a crash: the platform acts for you �
 nothing is owed, otherwise fold** (§5.2) — logs it, and the match continues. You are never
 removed for being slow once.
 
+**Twice in a row is different.** If you miss a deadline and then also miss the very next
+one, the platform concludes you have stopped answering, **disqualifies your seat, and kills
+your process**. Any answer in between — even an illegal one — resets the count. Without
+this rule a bot that hangs would cost the table a full deadline on every decision for the
+rest of the match.
+
+**A late answer is thrown away.** If you answer a request after its deadline, that reply
+is still in the pipe when the next request arrives. The platform recognises it by its `id`
+and discards it, so it can never be mistaken for your answer to a question you have not
+seen. Always echo the `id` you were sent.
+
+**Starting up has its own limit.** `entry` carries `entry_timeout_ms` (10 s by default).
+A bot that has not answered `ready` by then is disqualified before the first hand.
+
+These rules are enforced for subprocess bots. An in-process Rust bot (§6.1) is called on
+the engine's own thread, which cannot be interrupted: a native bot that loops forever hangs
+the match. If you need the guarantee, run as a subprocess.
+
 ---
 
 ## 4. What you are told
@@ -420,7 +438,7 @@ see "Registering a bot of your own" in `bots/README.md`.
 
 | `type` | Reply | Carries |
 |---|---|---|
-| `entry` | **`ready`** | your seat, seat count, starting stack, blinds, antes, max hands, timeout, time bank, your RNG seed, whether stacks are fixed (§7.5) |
+| `entry` | **`ready`** | your seat, seat count, starting stack, blinds, antes, max hands, startup limit, timeout, time bank, your RNG seed, whether stacks are fixed (§7.5) |
 | `hand_start` | none | hand number, button, stacks, your hole cards |
 | `action_request` | **`action`** | everything in §4.2 |
 | `hand_end` | none | board, chip deltas, pot winners, `revealed` showdown cards |
