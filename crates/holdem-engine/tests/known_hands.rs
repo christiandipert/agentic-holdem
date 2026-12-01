@@ -150,3 +150,91 @@ fn a_scripted_deck_deals_exactly_the_cards_it_lists() {
     assert_eq!(holes[1], Some([card("7c"), card("7h")]));
     assert_eq!(o.boards[0], cards("2s 3s 4s 5d 9h"));
 }
+
+// ------------------------------------------------------------------ rankings
+//
+// Heads-up, both bots check it down: a 200 pot, so the winner ends on 10,100
+// and the loser on 9,900. The winning seat alternates between tests, so an
+// engine that favoured one seat could not pass them all.
+
+/// The single pot went to `winner`, with a hand of class `class`.
+fn assert_won(o: &Outcome, winner: usize, class: &str) {
+    let loser = 1 - winner;
+    assert_eq!(o.pots.len(), 1, "one pot, no side pots: {:?}", o.pots);
+    assert_eq!(o.pots[0].0, 200);
+    assert_eq!(
+        o.pots[0].1,
+        vec![winner as SeatId],
+        "pot went to the wrong seat"
+    );
+    assert_eq!(o.pots[0].2.as_deref(), Some(class));
+    assert_eq!(o.stacks[winner], 10_100);
+    assert_eq!(o.stacks[loser], 9_900);
+}
+
+#[test]
+fn the_kicker_decides_between_equal_pairs() {
+    // Board Ah Kd 7c 4s 2h. Both hold an ace, so both have a pair of aces
+    // with the board's king:
+    //   seat 0  As Qc  ->  A A K Q 7
+    //   seat 1  Ac Jd  ->  A A K J 7
+    // The fourth card decides it: queen beats jack. Seat 0.
+    let o = heads_up("As Qc", "Ac Jd", "Ah Kd 7c 4s 2h");
+    assert_won(&o, 0, "pair");
+}
+
+#[test]
+fn a_flush_beats_a_straight() {
+    // Board 9h 8h 7c 2h Kd.
+    //   seat 0  Ts 6d  ->  T 9 8 7 6, a straight
+    //   seat 1  Ah 3h  ->  Ah 9h 8h 3h 2h, a flush (five hearts)
+    // A flush outranks a straight. Seat 1.
+    let o = heads_up("Ts 6d", "Ah 3h", "9h 8h 7c 2h Kd");
+    assert_won(&o, 1, "flush");
+}
+
+#[test]
+fn the_wheel_is_the_lowest_straight() {
+    // Board 5c 4d 3h Ks 9d.
+    //   seat 0  Ah 2s  ->  5 4 3 2 A, the "wheel": the ace plays low, so this
+    //                      is a five-high straight
+    //   seat 1  6c 7s  ->  7 6 5 4 3, a seven-high straight
+    // Seven-high beats five-high. An evaluator that lets the ace play high
+    // inside the wheel would give it to seat 0. Seat 1.
+    let o = heads_up("Ah 2s", "6c 7s", "5c 4d 3h Ks 9d");
+    assert_won(&o, 1, "straight");
+}
+
+#[test]
+fn a_pair_in_the_hand_can_be_counterfeited_by_the_board() {
+    // Board Kh Kd Qs Qc 8h: two pair is already on the board.
+    //   seat 0  7s 7d  ->  K K Q Q 8. Only five cards play, so the sevens
+    //                      are not part of the hand: they are counterfeited
+    //   seat 1  Ah 2c  ->  K K Q Q A
+    // Same two pair; the ace kicker beats the eight. Seat 1.
+    let o = heads_up("7s 7d", "Ah 2c", "Kh Kd Qs Qc 8h");
+    assert_won(&o, 1, "two_pair");
+}
+
+#[test]
+fn a_full_house_is_ranked_by_its_three_of_a_kind_first() {
+    // Board 9s 9d 4c 4h Kc.
+    //   seat 0  9h 2c  ->  9 9 9 4 4, nines full of fours
+    //   seat 1  4s 3d  ->  4 4 4 9 9, fours full of nines
+    // Both are full houses of nines and fours. The rank of the three of a
+    // kind decides first, so nines full beats fours full. Seat 0.
+    let o = heads_up("9h 2c", "4s 3d", "9s 9d 4c 4h Kc");
+    assert_won(&o, 0, "full_house");
+}
+
+#[test]
+fn flushes_are_compared_card_by_card_from_the_top() {
+    // Board Ah 9h 6h 3c 2d: three hearts, so both make a flush.
+    //   seat 0  Qh Jh  ->  A Q J 9 6
+    //   seat 1  Kh 4h  ->  A K 9 6 4
+    // Compare from the top: ace and ace, then king beats queen, and nothing
+    // after that matters. Seat 1 — even though seat 0's cards add up to more,
+    // which is exactly the mistake this case would catch.
+    let o = heads_up("Qh Jh", "Kh 4h", "Ah 9h 6h 3c 2d");
+    assert_won(&o, 1, "flush");
+}
