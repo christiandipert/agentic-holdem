@@ -55,49 +55,68 @@ choose a legal action with no rule knowledge whatsoever.
 
 ## 2. The system you run on
 
-Published so you can size your own work. Numbers are from the reference host; the live demo
-runs on this machine.
+Published so you can size your own work. Matches run on the UT CS lab machines, which are
+not all one model, so the platform reads each machine's CPU layout when a match starts
+rather than assuming one. Two layouts it has been checked against:
+
+| | Lab machine (frosted-flakes) | Original reference host |
+|---|---|---|
+| CPU | Intel Xeon W-1270 — 8 identical cores, 16 threads, up to 5.0 GHz | Intel Core i5-14600 — 6 performance cores @ 5.2 GHz + 8 efficiency cores @ 3.9 GHz |
+| Cache | 2 MiB L2 per core, 16 MiB shared L3 | 2 MiB L2 per performance core, 24 MiB shared L3 |
+| Memory | 31 GiB | 31 GiB |
+
+Common to both:
 
 | | |
 |---|---|
-| CPU | Intel Core i5-14600 — 6 performance cores @ 5.2 GHz + 8 efficiency cores @ 3.9 GHz |
-| Your core | **one performance core, pinned.** 2 MiB private L2, 24 MiB shared L3 |
-| Memory | 31 GiB total on the host |
 | OS | Ubuntu 24.04.5 LTS, Linux 6.8.0, x86_64 |
 | Rust | 1.75.0, **edition 2021** (newer-edition features will not compile) |
 | Available runtimes | Python 3.12.3 · Node 22.17.1 · OpenJDK 21 · Go 1.22 · Ruby 3.2 · GCC 13.3 · Clang 18.1 |
 | Disk | network-mounted home directory — **slow**; do not do file I/O during a hand |
 
-### 2.1 You get exactly one CPU core, and it does not move
+### 2.1 You get one CPU core, and it does not move
 
-Your bot is **pinned to a single CPU core** for the whole run, using the OS scheduler's
-affinity mechanism. This is not advisory — it is enforced, and there is no way to opt out.
+A subprocess bot is **pinned to one logical CPU** for the whole match, using the
+scheduler's affinity mechanism (`sched_setaffinity`). The pin is set before your program
+starts, and every thread and process you start inherits it. The platform chooses:
+
+- **one physical core per bot.** A core's second hardware thread is left idle, so you do
+  not share execution units or L2 with an opponent;
+- **only the fastest type of core.** On a machine with fast and slow cores, nobody gets a
+  slower one than you. If there are not enough fast cores for every bot, the match runs
+  **unpinned** rather than unfairly, and the report says so;
+- **core 0 is left to the operating system** when there is a spare.
+
+The end of every match report says where each bot ran, or `UNPINNED` and why.
 
 What it means for you:
 
 - **Threads will not make you faster.** Spawning 8 worker threads gets you 8 threads
   time-slicing one core, which is *slower* than one thread because you pay context switches
-  for nothing. Write single-threaded code. (Subprocess bots: your child processes inherit
-  the same pin, so forking doesn't escape it either.)
-- **Your core does not change mid-run.** The CPU cache you warmed up on your last turn is
+  for nothing. Write single-threaded code.
+- **Your core does not change mid-match.** The CPU cache you warmed up on your last turn is
   still warm on your next one, so lookup tables and transposition tables built at `entry`
-  pay off. Size hot tables to **fit in 2 MiB** if you want them to stay in L2 — a table
-  much larger than that will be served from shared L3 or main memory and will be
-  dramatically slower than its size suggests.
-- **Every bot in the run gets the same core type.** Nobody is handed a faster CPU than you.
-  The host has six performance cores, so **a match holds at most six bots** — the platform
-  refuses to start a seventh rather than seat it on a slower core and quietly taint the
-  result.
-- **You share the machine, but not your core,** and poker is sequential: only one bot is
-  ever thinking at a time, so you effectively get the core to yourself during your turn.
+  pay off. Size hot tables to **fit in 2 MiB** if you want them to stay in L2.
+- **A match holds at most six bots,** so that every bot can have a core of the same type
+  on the original reference host, which has six fast ones.
+- **Poker is sequential:** only one bot is ever thinking at a time, so during your turn
+  the other bots' cores are idle.
 
-One caveat the platform cannot remove: the host runs a **power-saving CPU governor** that
-idles cores at 800 MHz and ramps up under load, and we do not have permission to change it.
-Your first decision of a run may execute at a fraction of full clock speed before the core
-ramps. The platform does a warmup pass before hand 1 to mitigate this, but **do not
-calibrate a fixed iteration count** at `entry` and assume it will take the same wall time
-later in the run — it won't. Bound your work by the clock the platform gives you (§3.1),
-never by a count you measured once.
+What pinning does **not** do, so you can plan around it:
+
+- **It is not exclusive.** The lab machines are shared, and other users' processes can be
+  scheduled on your core. The platform cannot reserve a core; that needs root.
+- **It is not a wall.** A process may widen its own affinity again. Doing so breaks the
+  rules of the arena, not the kernel's; do not.
+- **In-process Rust bots are not pinned on their own.** They run on the arena's thread
+  (§6.1), which is not pinned.
+
+One more caveat the platform cannot remove: the machines run a **power-saving CPU governor**
+that idles cores at 800 MHz and ramps up under load, and we do not have permission to change
+it. Your first decision of a match may run at a fraction of full clock speed. There is no
+warmup pass, so **do not calibrate a fixed iteration count** at `entry` and assume it will
+take the same wall time later — it won't. Bound your work by the clock the platform gives
+you (§3.1), never by a count you measured once.
 
 **Your budget per bot** (**[OPEN]** — exact caps may tighten):
 
@@ -106,7 +125,7 @@ never by a count you measured once.
 | Wall clock per decision | **20 s** | §3 |
 | Time bank | **one 60 s extension per run** | §3.2 |
 | Startup / `entry` | **10 s**, separate from the above | load tables and models here |
-| CPU parallelism | **1 core, pinned and enforced** (§2.1) | extra threads cannot help |
+| CPU parallelism | **1 core, pinned** (§2.1) | extra threads cannot help |
 | Memory | ~**1 GiB** resident, soft | be able to justify more |
 | Disk | read-only, your own directory, at `entry` time only | no writes expected |
 | Network | **none.** Assume no connectivity | no remote APIs mid-hand |

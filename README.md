@@ -84,6 +84,7 @@ py_caller            20000    +10000     322.6      31     185     19     0     
 cpp_halfpot              0    -10000    -322.6      31     122     12     0     0
 
 hands played: 31   chip conservation: 20000 == 20000  OK
+cpu: pinned, one physical core per subprocess bot — py_caller cpu2, cpp_halfpot cpu1
 ```
 
 Two things to notice. The match ended after 31 hands rather than the 200
@@ -113,8 +114,9 @@ back to replay the identical match.
 | `bank` | `used` once its one-per-match time bank has opened |
 
 `viol` and `norm` are the ones to watch when writing a bot: **a well-behaved
-bot scores 0 in both.** The last line re-counts every chip in play and must
-always say `OK`.
+bot scores 0 in both.** The line after the table re-counts every chip in play
+and must always say `OK`. The last line says which CPU each bot was pinned to,
+or `UNPINNED` and why.
 
 Under [`--fixed-stacks`](#measuring-properly---fixed-stacks) the stacks are
 restored before every hand, so `chips` is just the last hand's outcome and
@@ -695,4 +697,11 @@ limit, the 20-second deadline, and the one-per-match 60-second time bank
 and killed. In-process Rust bots are not clocked, because a call on the
 engine's own thread cannot be interrupted.
 
-Not yet implemented, by design — see `PLAN.md`: CPU pinning is not wired up.
+Also implemented: CPU pinning (`AGENT_SPEC.md` §2.1). Each subprocess bot is
+pinned to its own physical core, planned from the machine's CPU layout at the
+start of every match, and the report says where each bot ran. It is not
+exclusive — the lab machines are shared — and a match with more bots than fast
+cores runs unpinned and says so.
+
+Not implemented from `PLAN.md` Addendum B: the warmup pass before hand 1,
+logging CPU time beside wall time, and a per-match host record.
