@@ -34,6 +34,23 @@ impl Agent for Caller {
     }
 }
 
+/// Folds to any bet, checks when it is free.
+struct Folder;
+
+impl Agent for Folder {
+    fn name(&self) -> &str {
+        "folder"
+    }
+    fn entry(&mut self, _: &MatchContext) {}
+    fn on_action(&mut self, v: &PlayerView<'_>) -> Action {
+        if v.to_call == 0 {
+            Action::Check
+        } else {
+            Action::Fold
+        }
+    }
+}
+
 fn seat<A: Agent + 'static>(a: A) -> Box<dyn Seated> {
     Box::new(Native(a))
 }
@@ -84,12 +101,17 @@ struct Outcome {
 }
 
 fn play(agents: Vec<Box<dyn Seated>>, decks: Vec<Vec<Card>>) -> Outcome {
+    play_at(agents, decks, 50, 100)
+}
+
+/// `play`, at blinds other than 50/100.
+fn play_at(agents: Vec<Box<dyn Seated>>, decks: Vec<Vec<Card>>, sb: u64, bb: u64) -> Outcome {
     let n = agents.len() as u64;
     let hands = decks.len() as u32;
     let cfg = MatchConfig {
         starting_stack: 10_000,
-        small_blind: 50,
-        big_blind: 100,
+        small_blind: sb,
+        big_blind: bb,
         max_hands: Some(hands),
         scripted_decks: decks,
         ..MatchConfig::default()
@@ -237,4 +259,42 @@ fn flushes_are_compared_card_by_card_from_the_top() {
     // which is exactly the mistake this case would catch.
     let o = heads_up("Qh Jh", "Kh 4h", "Ah 9h 6h 3c 2d");
     assert_won(&o, 1, "flush");
+}
+
+// ------------------------------------------------------------------ split pots
+
+#[test]
+fn when_the_board_plays_the_pot_is_split() {
+    // Board 9h Td Jc Qs Kh is a king-high straight by itself. Neither hand
+    // can improve it: no ace for a higher straight, and only two hearts.
+    //   seat 0  2c 3d  ->  K Q J T 9
+    //   seat 1  4c 5d  ->  K Q J T 9
+    // Identical hands, so the 200 pot is split 100 each and nobody gains.
+    let o = heads_up("2c 3d", "4c 5d", "9h Td Jc Qs Kh");
+    assert_eq!(o.pots.len(), 1);
+    assert_eq!(o.pots[0].1, vec![0, 1], "both seats win the pot");
+    assert_eq!(o.pots[0].2.as_deref(), Some("straight"));
+    assert_eq!(o.stacks, vec![10_000, 10_000]);
+}
+
+#[test]
+fn the_odd_chip_goes_to_the_first_winner_left_of_the_button() {
+    // Three seats at 25/50. Seat 0 has the button, seat 1 the small blind,
+    // seat 2 the big blind.
+    //   preflop: seat 0 calls 50, seat 1 folds its 25, seat 2 checks
+    //   pot: 50 + 25 + 50 = 125, checked down between seats 0 and 2
+    // Board 9h Td Jc Qs Kh again plays for both, so they split 125: 62 each
+    // and one chip over. By the standard rule the odd chip goes to the first
+    // winner clockwise from the button: seat 1 is next but folded, so seat 2.
+    //   seat 0  10,000 - 50 + 62  =  10,012
+    //   seat 1  10,000 - 25       =   9,975
+    //   seat 2  10,000 - 50 + 63  =  10,013
+    let agents = vec![seat(Caller), seat(Folder), seat(Caller)];
+    let d = deck(&["2c 3d", "7c 7d", "4c 5d"], "9h Td Jc Qs Kh");
+    let o = play_at(agents, vec![d], 25, 50);
+
+    assert_eq!(o.pots.len(), 1);
+    assert_eq!(o.pots[0].0, 125);
+    assert_eq!(o.pots[0].1, vec![0, 2], "the folded seat wins nothing");
+    assert_eq!(o.stacks, vec![10_012, 9_975, 10_013]);
 }
