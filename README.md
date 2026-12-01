@@ -664,6 +664,10 @@ exits mid-match) to show that bad behaviour is penalised rather than fatal.
 `crates/holdem-engine/tests/clock.rs` covers the clock: a bot saved by its time
 bank, a late reply that must be discarded, a bot that hangs, and one that never
 finishes starting up.
+`crates/holdem-engine/tests/known_hands.rs` deals scripted hands whose winner
+is worked out by hand in each test's comment, not by the engine: kickers,
+flush over straight, the ace-low wheel, a counterfeited pair, split pots, the
+odd chip, and a short all-in that can win only the main pot.
 
 `make check-bots` is the other half: it runs **[the conformance
 harness](#checking-a-bot)** over every registered bot and exits non-zero if any
